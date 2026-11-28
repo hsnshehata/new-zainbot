@@ -201,6 +201,7 @@
             <label style="display:flex;align-items:center;gap:8px;"><input type="radio" name="pay" value="cod" checked> الدفع عند الاستلام</label>
             <label style="display:flex;align-items:center;gap:8px;"><input type="radio" name="pay" value="wallet"> إرسال الطلب على واتساب (تأكيد ودفع بالمحفظة أو إنستاباي)</label>
           </div>
+          <div class="coupon-row" style="display:flex;gap:6px;margin-top:6px;"><input type="text" id="coCoupon" placeholder="كود الخصم (اختياري)" style="flex:1;text-transform:uppercase;"><button type="button" class="btn btn-outline" id="coApply">تطبيق</button></div><small id="coCouponMsg" style="display:block;min-height:16px;margin-top:2px;"></small>
           <textarea id="coNote" rows="2" placeholder="ملاحظات (اختياري)"></textarea>
           <button class="btn btn-primary" id="coSubmit">تأكيد الطلب</button>
         </div>`;
@@ -213,6 +214,21 @@
       const init = checkoutEl.querySelector('#coInit');
       const phonePanel = checkoutEl.querySelector('#coPhonePanel');
       const step2 = checkoutEl.querySelector('#coStep2');
+      let appliedCoupon = '';
+      const couponMsg = checkoutEl.querySelector('#coCouponMsg');
+      checkoutEl.querySelector('#coApply').onclick = async ()=>{
+        const code = checkoutEl.querySelector('#coCoupon').value.trim();
+        if (!code){ appliedCoupon=''; couponMsg.textContent=''; totalEl.textContent = `${total.toFixed(2)} ${currency}`; return; }
+        try {
+          const r = await fetch(`/api/coupons/${STORE_REF._id}/validate`, { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify({ code, items: items.map(x=>({ productId: x.p._id, quantity: x.qty })) }) });
+          const j = await r.json().catch(()=>({}));
+          if (!r.ok){ appliedCoupon=''; couponMsg.style.color='#dc2626'; couponMsg.textContent = j.message || 'كود الخصم غير صحيح'; totalEl.textContent = `${total.toFixed(2)} ${currency}`; return; }
+          appliedCoupon = j.code;
+          couponMsg.style.color='#059669';
+          couponMsg.textContent = `تم تطبيق الكود: خصم ${Number(j.discount).toFixed(2)} ${currency}`;
+          totalEl.textContent = `${Number(j.total).toFixed(2)} ${currency}`;
+        } catch(_){ couponMsg.style.color='#dc2626'; couponMsg.textContent='تعذر التحقق من الكود، حاول مرة أخرى'; }
+      };
 
       checkoutEl.querySelector('#coStart').onclick = ()=>{
         init.classList.add('hidden');
@@ -249,7 +265,8 @@
           customerWhatsapp: phone,
           customerEmail: email,
           customerAddress: addr,
-          customerNote: note
+          customerNote: note,
+          ...(appliedCoupon ? { couponCode: appliedCoupon } : {})
         };
         checkoutEl.querySelector('#coSubmit').disabled = true;
         try {
@@ -269,6 +286,10 @@
             alert('حصل تضارب في الطلب، راجع السلة وحاول مرة أخرى');
             checkoutEl.querySelector('#coSubmit').disabled = false;
             return;
+          }
+          if (r.status === 400 && appliedCoupon){
+            const ej = await r.clone().json().catch(()=>({}));
+            if (ej && /^COUPON_/.test(ej.code||'')){ alert(ej.message || 'كود الخصم غير صحيح'); checkoutEl.querySelector('#coSubmit').disabled = false; return; }
           }
           if (!r.ok) throw new Error('failed');
           const order = await r.json();
@@ -295,7 +316,7 @@
                   return s + (price||0) * x.qty;
                 },0);
                 const cur = items[0]?.p?.currency || '';
-                const msg = `مرحبا، أتممت طلب عبر الموقع\nرقم الطلب: ${order._id}\nالاسم: ${name}\nالهاتف: ${phone}\n\nالمنتجات:\n${lines.join('\n')}\n\nالإجمالي: ${sum.toFixed(2)} ${cur}\nطريقة الدفع: المحفظة/إنستاباي\n${note?`\nملاحظات: ${note}`:''}`;
+                const msg = `مرحبا، أتممت طلب عبر الموقع\nرقم الطلب: ${order._id}\nالاسم: ${name}\nالهاتف: ${phone}\n\nالمنتجات:\n${lines.join('\n')}\n\nالإجمالي: ${Number(order && order.totalPrice != null ? order.totalPrice : sum).toFixed(2)} ${cur}${order && order.discountAmount ? ` (بعد خصم ${Number(order.discountAmount).toFixed(2)})` : ''}\nطريقة الدفع: المحفظة/إنستاباي\n${note?`\nملاحظات: ${note}`:''}`;
                 const url = `https://wa.me/${wa}?text=${encodeURIComponent(msg)}`;
                 window.open(url, '_blank');
               } catch(_){ /* ignore */ }

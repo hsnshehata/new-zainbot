@@ -9,6 +9,8 @@ const Bot = require('../models/Bot');
 const { notifyOrderStatus } = require('../services/telegramService');
 const stockService = require('../services/stockService');
 const { effectiveUnitPrice } = require('../services/offerPricing');
+const Coupon = require('../models/Coupon');
+const couponService = require('../services/couponService');
 const { inventoryUnavailable } = require('../services/catalogInventory');
 const { changeOrderStatus } = require('../services/orderStatusService');
 const orderOps = require('../services/orderOps');
@@ -25,7 +27,8 @@ exports.createOrder = async (req, res) => {
     customerWhatsapp,
     customerEmail,
     customerAddress,
-    customerNote
+    customerNote,
+    couponCode
   } = req.body;
   const userId = req.user ? req.user.userId : null; // الزبون ممكن يكون زائر
 
@@ -94,6 +97,7 @@ exports.createOrder = async (req, res) => {
         customerEmail: safeEmail,
         customerAddress: safeAddress,
         customerNote: safeNote,
+        ...(couponService.normalizeCode(couponCode) ? { couponCode: couponService.normalizeCode(couponCode) } : {}),
       })).digest('hex');
       const existing = await Order.findOne({ storeId, idempotencyKey });
       if (existing) {
@@ -208,6 +212,22 @@ exports.createOrder = async (req, res) => {
 
     const orderCurrency = orderProducts[0]?.currency || 'EGP';
 
+    // كوبون الخصم: يُحسب بالكامل على السيرفر من أسعار المنتجات الفعلية.
+    let appliedCoupon = null;
+    let discountAmount = 0;
+    const normalizedCoupon = couponService.normalizeCode(couponCode);
+    if (normalizedCoupon) {
+      const couponDoc = await Coupon.findOne({ storeId, code: normalizedCoupon });
+      const evaluated = couponService.evaluateCoupon(couponDoc, totalPrice);
+      if (!evaluated.ok) return res.status(400).json({ code: evaluated.code, message: evaluated.message });
+      if (!(await couponService.consumeUse(Coupon, couponDoc._id))) {
+        return res.status(400).json({ code: 'COUPON_USED_UP', message: 'كود الخصم وصل للحد الأقصى من الاستخدام' });
+      }
+      appliedCoupon = couponDoc;
+      discountAmount = evaluated.discount;
+      totalPrice = Math.round((totalPrice - discountAmount) * 100) / 100;
+    }
+
     // إنشاء الطلب مع history ابتدائي. الطلب يُحفظ أولاً بحالة حجز
     // 'pending' (للطلبات المؤكدة فورًا) قبل أي خصم من المخزون: هذه النية
     // المُخزَّنة هي ما يجعل أي انقطاع لاحق قابلًا للمصالحة بدقة، لأن
@@ -217,6 +237,8 @@ exports.createOrder = async (req, res) => {
       userId,
       products: orderProducts,
       totalPrice,
+      couponCode: appliedCoupon ? appliedCoupon.code : '',
+      discountAmount,
       currency: orderCurrency,
       paymentMethod: safePaymentMethod,
       status: safePaymentMethod === 'whatsapp_confirmation' ? 'pending' : 'confirmed',
@@ -250,6 +272,7 @@ exports.createOrder = async (req, res) => {
       saved = true;
     } catch (saveErr) {
       if (!(saveErr && saveErr.code === 11000 && idempotencyKey)) throw saveErr;
+      if (appliedCoupon) await couponService.releaseUse(Coupon, appliedCoupon._id).catch(() => {});
       let winner = null;
       for (let poll = 0; poll < 5; poll += 1) {
         // eslint-disable-next-line no-await-in-loop
@@ -272,10 +295,12 @@ exports.createOrder = async (req, res) => {
         return res.status(409).json({ message: 'مفتاح الطلب ده اتستخدم لطلب مختلف. راجع السلة أو أعد المحاولة.' });
       }
       // Key freed by a failed concurrent reservation: retry our own insert.
+      if (appliedCoupon && !(await couponService.consumeUse(Coupon, appliedCoupon._id))) return res.status(400).json({ code: 'COUPON_USED_UP', message: 'كود الخصم وصل للحد الأقصى من الاستخدام' });
       logger.info('order_create_key_freed_retry', { storeId });
     }
   }
   if (!saved) {
+    if (appliedCoupon) await couponService.releaseUse(Coupon, appliedCoupon._id).catch(() => {});
     return res.status(503).json({ message: 'الطلب قيد المعالجة. حاول مرة أخرى بعد لحظات.' });
   }
 
@@ -307,6 +332,7 @@ exports.createOrder = async (req, res) => {
             },
           }
         );
+        if (appliedCoupon) await couponService.releaseUse(Coupon, appliedCoupon._id).catch(() => {});
         const name = reservation.product?.productName || line.name;
         logger.warn('order_create_reservation_failed', { storeId, orderId: newOrder._id, productId: line.productId });
         return res.status(400).json({ message: `المخزون غير كافٍ للمنتج ${name}` });
