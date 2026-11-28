@@ -136,7 +136,7 @@ exports.createProduct = async (req, res) => {
     }
 
     // التحقق من حقول العرض
-    const offerEnabled = hasOffer === "yes" || hasOffer === true;
+    const offerEnabled = ["yes", "true", "on", "1"].includes(String(hasOffer).toLowerCase());
     if (offerEnabled && (!originalPrice || !discountedPrice)) {
       logger.warn('product_create_missing_offer_fields', { storeId });
       return res.status(400).json({ message: 'السعر الأصلي والسعر بعد الخصم مطلوبان عند تفعيل العرض' });
@@ -362,7 +362,7 @@ exports.updateProduct = async (req, res) => {
   product.detailedDescription = detailedDescription !== undefined ? detailedDescription : product.detailedDescription;
     product.price = price !== undefined ? parseFloat(price) : product.price;
     if (costPrice !== undefined) product.costPrice = parseFloat(costPrice);
-    product.hasOffer = hasOffer === "yes" || hasOffer === true;
+    product.hasOffer = ["yes", "true", "on", "1"].includes(String(hasOffer).toLowerCase());
     product.originalPrice = product.hasOffer ? parseFloat(originalPrice) : undefined;
     product.discountedPrice = product.hasOffer ? parseFloat(discountedPrice) : undefined;
     {

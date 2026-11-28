@@ -22,3 +22,8 @@ test('out of stock and low stock labels', () => {
   assert.match(S.stockLabel({ stock: 3 }), /باقي 3/);
   assert.equal(S.stockLabel({ stock: 50 }), '');
 });
+
+test('product controller accepts the string "true" for hasOffer (multipart sends strings)', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'server', 'controllers', 'productController.js'), 'utf8');
+  assert.equal((src.match(/\["yes", "true", "on", "1"\]\.includes\(String\(hasOffer\)/g) || []).length, 2);
+});
