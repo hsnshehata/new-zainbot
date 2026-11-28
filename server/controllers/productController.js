@@ -331,6 +331,7 @@ exports.updateProduct = async (req, res) => {
 
     // التحقق من القسم إذا تم إرساله
     let categoryId = product.category ? product.category._id : null;
+    if (category === 'none') categoryId = null;
     if (category && category !== 'null' && mongoose.isValidObjectId(category)) {
       const categoryExists = await Category.findOne({ _id: category, storeId });
       if (!categoryExists) {
