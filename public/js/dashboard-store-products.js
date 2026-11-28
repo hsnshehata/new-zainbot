@@ -15,7 +15,8 @@
       confirm_del: 'Delete this product? This cannot be undone.', saved: 'Product saved.', deleted: 'Product deleted.',
       name_short: 'Product name must be at least 3 characters.', price_bad: 'Enter a valid price.', stock_bad: 'Enter a valid stock quantity (0 or more).',
       offer_bad: 'The price after discount must be lower than the price before discount.', error_generic: 'Something went wrong. Try again.',
-      stock_label: 'Stock', no_image: 'No image', offer_tag: 'Offer', keep_image: 'Leave empty to keep the current image.'
+      stock_label: 'Stock', no_image: 'No image', offer_tag: 'Offer', keep_image: 'Leave empty to keep the current image.',
+      low_stock: 'Low stock', out_stock: 'Out of stock', pct: 'Discount % (fills the price after discount)', starts: 'Offer starts (optional)', ends: 'Offer ends (optional)', date_bad: 'The offer end date must be after the start date.', offer_hint: 'The old price shows crossed out with a % badge on your store.', low_note: 'products low or out of stock'
     },
     ar: {
       title: 'المنتجات', count: 'منتج', add: 'إضافة منتج', empty: 'لسه مفيش منتجات. أضف أول منتج عشان العملاء يقدروا يطلبوا.',
@@ -26,7 +27,8 @@
       confirm_del: 'حذف المنتج ده؟ مش هينفع ترجعه.', saved: 'تم حفظ المنتج.', deleted: 'تم حذف المنتج.',
       name_short: 'اسم المنتج لازم يكون 3 حروف على الأقل.', price_bad: 'اكتب سعر صحيح.', stock_bad: 'اكتب كمية صحيحة (صفر أو أكتر).',
       offer_bad: 'السعر بعد الخصم لازم يكون أقل من السعر قبل الخصم.', error_generic: 'حصل خطأ. حاول تاني.',
-      stock_label: 'المخزون', no_image: 'بدون صورة', offer_tag: 'عرض', keep_image: 'سيبه فاضي عشان تحتفظ بالصورة الحالية.'
+      stock_label: 'المخزون', no_image: 'بدون صورة', offer_tag: 'عرض', keep_image: 'سيبه فاضي عشان تحتفظ بالصورة الحالية.',
+      low_stock: 'مخزون قليل', out_stock: 'نفد المخزون', pct: 'نسبة الخصم % (بتحسب السعر بعد الخصم)', starts: 'بداية العرض (اختياري)', ends: 'نهاية العرض (اختياري)', date_bad: 'تاريخ نهاية العرض لازم يكون بعد تاريخ البداية.', offer_hint: 'السعر القديم بيظهر مشطوب مع نسبة الخصم في متجرك.', low_note: 'منتج مخزونه قليل أو خلص'
     }
   };
 
@@ -53,18 +55,30 @@
       return m && String(m).length < 300 ? String(m) : T.error_generic;
     }
 
+    function lowLimit(p) { return typeof p.lowStockThreshold === 'number' ? p.lowStockThreshold : 5; }
+    function stockBadge(p) {
+      if (p.stockTracked === false) return '';
+      var n = Number(p.stock || 0);
+      if (n <= 0) return ' <span style="background:#dc2626;color:#fff;border-radius:8px;padding:1px 8px;font-size:12px;">' + esc(T.out_stock) + '</span>';
+      if (n <= lowLimit(p)) return ' <span style="background:#f59e0b;color:#111;border-radius:8px;padding:1px 8px;font-size:12px;">' + esc(T.low_stock) + '</span>';
+      return '';
+    }
+    function lowCount() { return state.products.filter(function (p) { return p.stockTracked !== false && Number(p.stock || 0) <= lowLimit(p); }).length; }
+    function dayValue(v) { if (!v) return ''; var d = new Date(v); if (isNaN(d)) return ''; return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+
     function listHtml() {
       if (state.status === 'loading') return '<p>' + esc(T.loading) + '</p>';
       if (state.status === 'error') return '<p>' + esc(T.load_failed) + ' <button type="button" class="btn btn-secondary btn-sm" data-p-retry>' + esc(T.retry) + '</button></p>';
       if (!state.products.length) return '<p style="opacity:.8">' + esc(T.empty) + '</p>';
-      return '<div style="display:grid;gap:10px;">' + state.products.map(function (p) {
+      var lc = lowCount();
+      return (lc ? '<div role="status" style="margin-bottom:10px;padding:8px 12px;border-radius:8px;background:rgba(245,158,11,.15);color:#f59e0b;">⚠ ' + esc(lc) + ' ' + esc(T.low_note) + '</div>' : '') + '<div style="display:grid;gap:10px;">' + state.products.map(function (p) {
         var img = safeImg(p.imageUrl || (p.images && p.images[0]));
         var price = p.hasOffer && p.discountedPrice ? p.discountedPrice : p.price;
         return '<div class="glass-card" style="padding:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;">' +
           (img ? '<img src="' + esc(img) + '" alt="" style="width:56px;height:56px;object-fit:cover;border-radius:8px;">' :
             '<div style="width:56px;height:56px;border-radius:8px;background:rgba(255,255,255,.06);display:flex;align-items:center;justify-content:center;font-size:11px;">' + esc(T.no_image) + '</div>') +
           '<div style="flex:1;min-width:160px;"><strong>' + esc(p.productName) + '</strong><div style="opacity:.8;font-size:13px;">' +
-          esc(price) + ' ' + esc(p.currency) + (p.hasOffer ? ' · ' + esc(T.offer_tag) : '') + ' · ' + esc(T.stock_label) + ': ' + esc(p.stock) + '</div></div>' +
+          esc(price) + ' ' + esc(p.currency) + (p.hasOffer ? ' · ' + esc(T.offer_tag) : '') + ' · ' + esc(T.stock_label) + ': ' + esc(p.stock) + stockBadge(p) + '</div></div>' +
           '<button type="button" class="btn btn-secondary btn-sm" data-p-edit="' + esc(p._id) + '">' + esc(T.edit) + '</button>' +
           '<button type="button" class="btn btn-secondary btn-sm" data-p-del="' + esc(p._id) + '">' + esc(T.del) + '</button></div>';
       }).join('') + '</div>';
@@ -86,8 +100,12 @@
         '<label for="pDesc" style="font-weight:600;">' + esc(T.description) + '</label><textarea id="pDesc" rows="3">' + esc(p.description || '') + '</textarea>' +
         '<label style="display:flex;gap:8px;align-items:center;"><input id="pOffer" type="checkbox"' + (p.hasOffer ? ' checked' : '') + '> ' + esc(T.offer) + '</label>' +
         '<div data-p-offer style="display:' + (p.hasOffer ? 'grid' : 'none') + ';gap:10px;">' +
+        '<small style="opacity:.7">' + esc(T.offer_hint) + '</small>' +
         field('pOrig', T.original, p.originalPrice || '', 'number', 'min="0" step="any"') +
-        field('pDisc', T.discounted, p.discountedPrice || '', 'number', 'min="0" step="any"') + '</div>' +
+        field('pPct', T.pct, '', 'number', 'min="1" max="99" step="1"') +
+        field('pDisc', T.discounted, p.discountedPrice || '', 'number', 'min="0" step="any"') +
+        field('pFrom', T.starts, dayValue(p.offerStartsAt), 'date') +
+        field('pTo', T.ends, dayValue(p.offerEndsAt), 'date') + '</div>' +
         '<label for="pImg" style="font-weight:600;">' + esc(T.image) + '</label><input id="pImg" type="file" accept="image/png,image/jpeg">' +
         (p._id ? '<small style="opacity:.7">' + esc(T.keep_image) + '</small>' : '') +
         '<div data-p-msg role="status" style="min-height:20px;"></div>' +
@@ -119,7 +137,12 @@
       var retry = q('[data-p-retry]'); if (retry) retry.addEventListener('click', load);
       var cancel = q('[data-p-cancel]'); if (cancel) cancel.addEventListener('click', function () { state.editing = null; render(); });
       [].forEach.call(root.querySelectorAll('[data-p-edit]'), function (b) {
-        b.addEventListener('click', function () { state.editing = b.getAttribute('data-p-edit'); state.msg = null; render(); });
+        b.addEventListener('click', function () {
+          var id = b.getAttribute('data-p-edit');
+          request(base + '/' + encodeURIComponent(id), {}, { operation: 'read' }).then(function (full) {
+            state.products = state.products.map(function (x) { return x._id === id && full && full._id ? Object.assign({}, x, full) : x; });
+          }).catch(function () {}).then(function () { state.editing = id; state.msg = null; render(); });
+        });
       });
       [].forEach.call(root.querySelectorAll('[data-p-del]'), function (b) {
         b.addEventListener('click', function () {
@@ -131,6 +154,11 @@
       });
       var offer = q('#pOffer');
       if (offer) offer.addEventListener('change', function () { q('[data-p-offer]').style.display = offer.checked ? 'grid' : 'none'; });
+      var pct = q('#pPct');
+      if (pct) pct.addEventListener('input', function () {
+        var o = Number(q('#pOrig').value), v = Number(pct.value);
+        if (o > 0 && v > 0 && v < 100) q('#pDisc').value = String(Math.round(o * (1 - v / 100) * 100) / 100);
+      });
       var form = q('[data-p-form]');
       if (!form) return;
       form.addEventListener('submit', function (ev) {
@@ -150,6 +178,10 @@
           var o = Number(q('#pOrig').value), d = Number(q('#pDisc').value);
           if (!isFinite(o) || !isFinite(d) || o <= 0 || d <= 0 || d >= o) return bad(T.offer_bad);
           fd.append('originalPrice', String(o)); fd.append('discountedPrice', String(d));
+          var f = q('#pFrom').value, t2 = q('#pTo').value;
+          if (f && t2 && t2 < f) return bad(T.date_bad);
+          if (f) fd.append('offerStartsAt', new Date(f + 'T00:00:00').toISOString());
+          if (t2) fd.append('offerEndsAt', new Date(t2 + 'T23:59:59').toISOString());
         }
         var file = q('#pImg').files && q('#pImg').files[0];
         if (file) fd.append('image', file);

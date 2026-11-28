@@ -33,10 +33,33 @@
   }
   // Allow-list for the enumerated link-type values stored in config.
   function token(v, allowed, fallback){ const raw = String(v == null ? '' : v); return allowed.includes(raw) ? raw : (fallback || ''); }
+  // Sale display: old price struck through plus a percent badge. Only shown
+  // when the server marks the offer active (hasOffer) and prices are sane.
+  function saleInfo(p){
+    const o = Number(p && p.originalPrice), d = Number(p && p.discountedPrice);
+    if (!(p && p.hasOffer) || !(o > 0) || !(d > 0) || d >= o) return null;
+    return { was: o, now: d, pct: Math.round((1 - d / o) * 100) };
+  }
+  function priceBlock(p){
+    const sale = saleInfo(p);
+    const cur = '<span style="font-size:12px;color:#6b7280">' + esc(p && p.currency || '') + '</span>';
+    if (!sale) return '<div class="price">' + esc(p && p.price) + ' ' + cur + '</div>';
+    return '<div class="price">' + esc(sale.now) + ' ' + cur +
+      ' <del style="font-size:13px;opacity:.55;font-weight:400">' + esc(sale.was) + '</del>' +
+      ' <span style="background:#dc2626;color:#fff;border-radius:8px;padding:1px 7px;font-size:12px;font-weight:700">-' + esc(sale.pct) + '%</span></div>';
+  }
+  function outOfStock(p){ return !!p && p.stockTracked !== false && Number(p.stock ?? 0) <= 0; }
+  function stockLabel(p){
+    if (!p || p.stockTracked === false) return '';
+    const n = Number(p.stock ?? 0);
+    if (n <= 0) return '<div style="color:#b91c1c;font-weight:700;font-size:13px">نفد المخزون</div>';
+    if (n <= 5) return '<div style="color:#b45309;font-weight:600;font-size:13px">باقي ' + esc(n) + ' فقط</div>';
+    return '';
+  }
   function inventoryNotice(){
     return /^en(?:-|$)/i.test(document.documentElement.lang || '')
       ? 'Quantity is unconfirmed in the connected store. Confirm quantity before ordering.'
       : 'الكمية غير مؤكدة في المتجر المتصل. يلزم تأكيدها قبل الشراء.';
   }
-  window.StorefrontSafe = { esc, url, img, digits, tel, mail, color, token, inventoryNotice };
+  window.StorefrontSafe = { saleInfo, priceBlock, outOfStock, stockLabel, esc, url, img, digits, tel, mail, color, token, inventoryNotice };
 })();
