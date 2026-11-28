@@ -47,7 +47,7 @@
         '<div style="font-size:14px;">' + esc(T.total) + ': <strong>' + esc(Number(o.totalPrice || 0).toFixed(2)) + ' ' + esc(o.currency || 'EGP') + '</strong>' +
         (o.discountAmount > 0 ? ' · ' + esc(T.discount) + ' ' + esc(Number(o.discountAmount).toFixed(2)) + (o.couponCode ? ' (' + esc(T.code) + ' ' + esc(o.couponCode) + ')' : '') : '') +
         ' · ' + esc(o.paymentMethod === 'whatsapp_confirmation' ? T.wa : T.cod) + '</div>' +
-        '<label style="display:flex;gap:8px;align-items:center;">' + esc(T.status) + ' <select data-o-status="' + esc(o._id) + '">' + opt + '</select></label>' +
+        '<label style="display:flex;gap:8px;align-items:center;">' + esc(T.status) + ' <select class="form-control" style="width:auto;" data-o-status="' + esc(o._id) + '">' + opt + '</select></label>' +
         (o.status === 'cancelled' ? '<button type="button" class="btn btn-secondary btn-sm" data-o-del="' + esc(o._id) + '">' + esc(T.del) + '</button>' : '') + '</div>';
     }
     function render() {

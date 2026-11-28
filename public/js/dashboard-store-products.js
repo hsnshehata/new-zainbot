@@ -76,8 +76,8 @@
     function stockBadge(p) {
       if (p.stockTracked === false) return '';
       var n = Number(p.stock || 0);
-      if (n <= 0) return ' <span style="background:#dc2626;color:#fff;border-radius:8px;padding:1px 8px;font-size:12px;">' + esc(T.out_stock) + '</span>';
-      if (n <= lowLimit(p)) return ' <span style="background:#f59e0b;color:#111;border-radius:8px;padding:1px 8px;font-size:12px;">' + esc(T.low_stock) + '</span>';
+      if (n <= 0) return ' <span style="background:#dc2626;color:#fff;border-radius:8px;padding:1px 8px;font-size:12px;display:inline-block;white-space:nowrap;margin-top:2px;">' + esc(T.out_stock) + '</span>';
+      if (n <= lowLimit(p)) return ' <span style="background:#f59e0b;color:#111;border-radius:8px;padding:1px 8px;font-size:12px;display:inline-block;white-space:nowrap;margin-top:2px;">' + esc(T.low_stock) + '</span>';
       return '';
     }
     function lowCount() { return state.products.filter(function (p) { return p.stockTracked !== false && Number(p.stock || 0) <= lowLimit(p); }).length; }
@@ -114,7 +114,7 @@
       return '<form class="glass-card" data-p-form novalidate style="padding:20px;display:grid;gap:10px;max-width:760px;margin-bottom:16px;">' +
         field('pName', T.name, p.productName || '') +
         field('pPrice', T.price, p.price !== undefined ? p.price : '', 'number', 'min="0" step="any" inputmode="decimal"') +
-        '<label for="pCur" style="font-weight:600;">' + esc(T.currency) + '</label><select id="pCur">' +
+        '<label for="pCur" style="font-weight:600;">' + esc(T.currency) + '</label><select id="pCur" class="form-control">' +
         ['EGP', 'USD', 'SAR'].map(function (c) { return '<option' + (c === cur ? ' selected' : '') + '>' + c + '</option>'; }).join('') + '</select>' +
         field('pStock', T.stock, p.stock !== undefined ? p.stock : '', 'number', 'min="0" step="1" inputmode="numeric"') +
         '<label for="pCat" style="font-weight:600;">' + esc(T.cat) + '</label><input id="pCat" list="pCatList" value="' + esc(catName(catId(p))) + '" maxlength="50" style="width:100%;"><datalist id="pCatList">' + state.cats.map(function (c) { return '<option value="' + esc(c.name) + '">'; }).join('') + '</datalist>' +

@@ -60,7 +60,7 @@
     function formHtml() {
       return '<form class="glass-card" data-c-form novalidate style="padding:16px;display:grid;gap:10px;max-width:560px;margin:10px 0;">' +
         inp('code', T.code, 'maxlength="30" dir="ltr" style="text-transform:uppercase;"') +
-        '<label style="display:grid;gap:4px;">' + esc(T.type) + '<select name="type"><option value="percent">' + esc(T.percent) + '</option><option value="fixed">' + esc(T.fixed) + '</option></select></label>' +
+        '<label style="display:grid;gap:4px;">' + esc(T.type) + '<select class="form-control" name="type"><option value="percent">' + esc(T.percent) + '</option><option value="fixed">' + esc(T.fixed) + '</option></select></label>' +
         inp('value', T.value, 'type="number" min="0" step="any"') +
         inp('minOrder', T.min, 'type="number" min="0" step="any"') +
         inp('usageLimit', T.limit, 'type="number" min="0" step="1"') +
