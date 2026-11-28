@@ -100,6 +100,13 @@
       // تحميل الـ CSS المشترك + CSS الخاص بالقالب + سكريبت القالب
       await loadCSS('/css/landing-base.css');
       await loadCSS(assets.css);
+      document.body.setAttribute('data-layout', templateId);
+      try {
+        const f = document.createElement('link'); f.rel = 'stylesheet';
+        f.href = 'https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap';
+        document.head.appendChild(f);
+      } catch (_) {}
+      try { await loadCSS('/css/storefront-polish.css?v=20261128-1'); } catch (_) {}
       await loadScript('/js/storefront-safe.js');
       await loadScript(assets.js);
 
