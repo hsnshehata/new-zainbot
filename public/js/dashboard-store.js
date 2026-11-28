@@ -279,7 +279,8 @@
         '<button type="submit" class="btn btn-primary" data-store-submit>' + esc(t('save')) + '</button>' +
         '<p data-store-msg aria-live="polite" style="min-height:1.4em;"></p></form>' +
         '<div id="storeProductsRoot" data-store-products></div>' +
-        '<div id="storeCouponsRoot" data-store-coupons></div>';
+        '<div id="storeCouponsRoot" data-store-coupons></div>' +
+        '<div id="storeOrdersRoot" data-store-orders></div>';
 
       el.querySelector('[data-store-copy]').addEventListener('click', function () {
         var done = function () { message('ok', t('copied')); };
@@ -331,6 +332,11 @@
       if (global.ZainBotStoreProducts && typeof global.ZainBotStoreProducts.mount === 'function') {
         global.ZainBotStoreProducts.mount({
           root: el.querySelector('[data-store-products]'), store: store, request: request, lang: ctx.lang
+        });
+      }
+      if (global.ZainBotStoreOrders && typeof global.ZainBotStoreOrders.mount === 'function') {
+        global.ZainBotStoreOrders.mount({
+          root: el.querySelector('[data-store-orders]'), store: store, request: request, lang: ctx.lang
         });
       }
       if (global.ZainBotStoreCoupons && typeof global.ZainBotStoreCoupons.mount === 'function') {
