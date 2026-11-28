@@ -11,6 +11,9 @@ router.post('/:storeId/orders', orderController.createOrder); // بدون authen
 // تحديث حالة الطلب
 router.put('/:storeId/orders/:orderId', authenticate, orderController.updateOrder);
 
+// حذف طلب ملغي فقط (لا يؤثر على المخزون)
+router.delete('/:storeId/orders/:orderId', authenticate, orderController.deleteCancelledOrder);
+
 // جلب الطلبات
 router.get('/:storeId/orders', authenticate, orderController.getOrders);
 
