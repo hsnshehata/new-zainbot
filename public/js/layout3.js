@@ -223,7 +223,7 @@
           <small style="color:#6b7280;display:block;margin-top:4px;">العنوان لازم يكون واضح عشان نوصل طلبك بسهولة</small>
           <div class="pay-methods" style="display:grid; gap:6px;">
             <label style="display:flex;align-items:center;gap:8px;"><input type="radio" name="pay" value="cod" checked> الدفع عند الاستلام</label>
-            <label style="display:flex;align-items:center;gap:8px;"><input type="radio" name="pay" value="wallet"> الدفع عن طريق المحفظة أو إنستاباي</label>
+            <label style="display:flex;align-items:center;gap:8px;"><input type="radio" name="pay" value="wallet"> إرسال الطلب على واتساب (تأكيد ودفع بالمحفظة أو إنستاباي)</label>
           </div>
           <textarea id="coNote" rows="2" placeholder="ملاحظات (اختياري)"></textarea>
           <button class="btn btn-primary" id="coSubmit">تأكيد الطلب</button>
