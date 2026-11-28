@@ -19,7 +19,8 @@ html[dir='rtl'] body.login-page { font-family: 'Cairo', 'Inter', sans-serif; }
 .login-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; max-width: 1320px; margin: 0 auto; }
 .login-brand { display: inline-flex; direction: ltr; align-items: center; gap: 10px; color: #f8fafc; font: 700 20px/1 'Space Grotesk', sans-serif; text-decoration: none; letter-spacing: -.5px; }
 .login-brand b { color: #60a5fa; }
-.brand-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; color: #fff; background: linear-gradient(135deg, #7c3aed, #3b82f6); box-shadow: 0 8px 22px rgba(86, 87, 246, .35); font-size: 14px; }
+.brand-mark { display: grid; place-items: center; width: 38px; height: 38px; flex: none; filter: drop-shadow(0 8px 18px rgba(86, 87, 246, .4)); }
+.brand-mark img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .language-toggle { min-width: 45px; min-height: 34px; padding: 0 12px; border: 1px solid rgba(148, 163, 184, .2); border-radius: 10px; color: #dbeafe; background: rgba(15, 17, 33, .68); font: 700 12px/1 'Inter', sans-serif; cursor: pointer; transition: .2s ease; }
 .language-toggle:hover, .language-toggle:focus-visible { border-color: #4f8cff; background: rgba(37, 99, 235, .18); outline: none; }
 .login-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(390px, 476px); align-items: center; gap: clamp(56px, 11vw, 180px); width: min(100%, 1180px); min-height: calc(100vh - 110px); margin: 0 auto; padding: 42px 0; }
