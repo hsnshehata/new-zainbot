@@ -306,6 +306,7 @@ function createPlatformWhatsappSession(options = {}) {
   }
 
   async function handleIncomingMessage(message) {
+    if (manualDisconnect) return;
     const blockedHitCount = recordBlockedSenderHit(message?.from, blockedSenders);
     if (blockedHitCount > 0) {
       log.debug('platform_whatsapp_blocked_sender_ignored', { hits: blockedHitCount });
@@ -535,6 +536,7 @@ function createPlatformWhatsappSession(options = {}) {
     }
 
     manualDisconnect = false;
+    SessionModel.updateOne({ sessionId }, { $set: { manuallyDisconnected: false } }).catch(() => {});
     clearReconnectState();
     clearSafetyTimers();
 
@@ -1077,6 +1079,7 @@ function createPlatformWhatsappSession(options = {}) {
       qrCodeData: null,
       connected: false,
       healthStatus: 'disconnected',
+      manuallyDisconnected: true,
     });
     notifyWaiters();
     return getStatus();
@@ -1172,7 +1175,7 @@ function createPlatformWhatsappSession(options = {}) {
     const isStuckLoading = session.status === 'loading';
     const shouldBeOnline = session.connected || isDisconnected || isStuckLoading;
 
-    if (hasPhone && shouldBeOnline && !manualDisconnect) {
+    if (hasPhone && shouldBeOnline && !manualDisconnect && !session.manuallyDisconnected) {
       const nowMs = now().getTime();
       const lastAttempt = session.updatedAt ? new Date(session.updatedAt).getTime() : 0;
       if (nowMs - lastAttempt > heartbeatReconnectCooldownMs) {
@@ -1236,6 +1239,7 @@ function createPlatformWhatsappSession(options = {}) {
     if (activeClient || pendingInit || manualDisconnect) return;
     const doc = await SessionModel.findOne({ sessionId }).catch(() => null);
     if (!doc) return;
+    if (doc.manuallyDisconnected) return;
     const status = doc.status || 'disconnected';
     if (status === 'disconnected') return;
     log.info('platform_whatsapp_boot_recovery', { sessionId, status });

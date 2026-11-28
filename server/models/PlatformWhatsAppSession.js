@@ -29,6 +29,12 @@ const platformWhatsAppSessionSchema = new mongoose.Schema({
     enum: ['healthy', 'unresponsive', 'recovering', 'disconnected'],
     default: 'disconnected',
   },
+  // Persisted admin intent: set when the platform session is manually
+  // disconnected so heartbeat/boot recovery do not silently bring it back.
+  manuallyDisconnected: {
+    type: Boolean,
+    default: false,
+  },
   lastHeartbeat: {
     type: Date,
     default: null,
