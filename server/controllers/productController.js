@@ -89,6 +89,21 @@ function parseOfferWindow(offerStartsAt, offerEndsAt) {
   return { start, end };
 }
 
+// Shared numeric checks for create/update. Returns an Arabic message or null.
+function productNumberProblem({ price, stock, lowStockThreshold, offerEnabled, originalPrice, discountedPrice }) {
+  const num = (v) => (v === undefined || v === null || v === '' ? NaN : Number(v));
+  if (price !== undefined && !(num(price) >= 0 && Number.isFinite(num(price)))) return 'السعر غير صالح';
+  if (stock !== undefined && !(Number.isInteger(num(stock)) && num(stock) >= 0)) return 'المخزون لازم يكون رقم صحيح من صفر أو أكتر';
+  if (lowStockThreshold !== undefined && lowStockThreshold !== '' && !(Number.isInteger(num(lowStockThreshold)) && num(lowStockThreshold) >= 0)) return 'حد التنبيه غير صالح';
+  if (offerEnabled) {
+    const o = num(originalPrice); const d = num(discountedPrice);
+    if (!(Number.isFinite(o) && o > 0 && Number.isFinite(d) && d >= 0)) return 'أسعار العرض غير صالحة';
+    if (d >= o) return 'السعر بعد الخصم لازم يكون أقل من السعر الأصلي';
+  }
+  return null;
+}
+exports._productNumberProblem = productNumberProblem;
+
 exports.createProduct = async (req, res) => {
   const { storeId } = req.params;
   const { productName, description, detailedDescription, price, hasOffer, originalPrice, discountedPrice, offerStartsAt, offerEndsAt, currency, stock, lowStockThreshold, category, optionsEnabled, optionGroups, costPrice } = req.body;
@@ -142,6 +157,10 @@ exports.createProduct = async (req, res) => {
       return res.status(400).json({ message: 'السعر الأصلي والسعر بعد الخصم مطلوبان عند تفعيل العرض' });
     }
 
+    {
+      const problem = productNumberProblem({ price, stock, lowStockThreshold, offerEnabled, originalPrice, discountedPrice });
+      if (problem) return res.status(400).json({ message: problem });
+    }
     const offerWindow = offerEnabled ? parseOfferWindow(offerStartsAt, offerEndsAt) : { start: null, end: null };
     if (offerWindow.error) return res.status(400).json({ message: offerWindow.error });
 
@@ -357,16 +376,23 @@ exports.updateProduct = async (req, res) => {
       }
     }
 
+    {
+      const offerSent = hasOffer !== undefined && String(hasOffer).toLowerCase() !== 'false' && ['yes', 'true', 'on', '1'].indexOf(String(hasOffer).toLowerCase()) >= 0;
+      const problem = productNumberProblem({ price, stock, lowStockThreshold, offerEnabled: offerSent, originalPrice, discountedPrice });
+      if (problem) return res.status(400).json({ message: problem });
+    }
   // تحديث الحقول
     product.productName = productName || product.productName;
   product.description = description !== undefined ? description : product.description;
   product.detailedDescription = detailedDescription !== undefined ? detailedDescription : product.detailedDescription;
     product.price = price !== undefined ? parseFloat(price) : product.price;
     if (costPrice !== undefined) product.costPrice = parseFloat(costPrice);
-    product.hasOffer = ["yes", "true", "on", "1"].includes(String(hasOffer).toLowerCase());
-    product.originalPrice = product.hasOffer ? parseFloat(originalPrice) : undefined;
-    product.discountedPrice = product.hasOffer ? parseFloat(discountedPrice) : undefined;
-    {
+    // A partial update (for example image only) must not wipe the offer:
+    // offer fields change only when hasOffer is actually sent.
+    if (hasOffer !== undefined) {
+      product.hasOffer = ["yes", "true", "on", "1"].includes(String(hasOffer).toLowerCase());
+      product.originalPrice = product.hasOffer ? parseFloat(originalPrice) : undefined;
+      product.discountedPrice = product.hasOffer ? parseFloat(discountedPrice) : undefined;
       const w = product.hasOffer ? parseOfferWindow(offerStartsAt, offerEndsAt) : { start: null, end: null };
       if (w.error) return res.status(400).json({ message: w.error });
       product.offerStartsAt = w.start;
