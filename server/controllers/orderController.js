@@ -8,6 +8,7 @@ const Notification = require('../models/Notification');
 const Bot = require('../models/Bot');
 const { notifyOrderStatus } = require('../services/telegramService');
 const stockService = require('../services/stockService');
+const { effectiveUnitPrice } = require('../services/offerPricing');
 const { inventoryUnavailable } = require('../services/catalogInventory');
 const { changeOrderStatus } = require('../services/orderStatusService');
 const orderOps = require('../services/orderOps');
@@ -177,7 +178,7 @@ exports.createOrder = async (req, res) => {
         });
         return res.status(400).json({ message: `المخزون غير كافٍ للمنتج ${product.productName}` });
       }
-      const unitPrice = product.hasOffer && product.discountedPrice ? product.discountedPrice : product.price;
+      const unitPrice = effectiveUnitPrice(product);
       const numericPrice = Number(unitPrice) || 0;
       const currency = product.currency || 'EGP';
       // مرر خيارات المنتج لو موجودة

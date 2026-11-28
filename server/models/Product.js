@@ -31,6 +31,8 @@ const productSchema = new mongoose.Schema({
     // حقول الأكواد المولدة (مثال: [numericCode, alnumCode, shortCode])
     generatedCodes: { type: [String], default: [] },
   hasOffer: { type: Boolean, default: false },
+  offerStartsAt: { type: Date, default: null },
+  offerEndsAt: { type: Date, default: null },
   originalPrice: {
     type: Number,
     required: function () { return this.hasOffer; },

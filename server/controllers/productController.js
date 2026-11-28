@@ -39,7 +39,11 @@ const PUBLIC_PRODUCT_PROJECTION = {
   description: 1,
   detailedDescription: 1,
   price: 1,
-  hasOffer: 1,
+  hasOffer: { $cond: [{ $and: [
+    { $eq: ['$hasOffer', true] },
+    { $or: [{ $eq: [{ $ifNull: ['$offerStartsAt', null] }, null] }, { $lte: ['$offerStartsAt', '$$NOW'] }] },
+    { $or: [{ $eq: [{ $ifNull: ['$offerEndsAt', null] }, null] }, { $gte: ['$offerEndsAt', '$$NOW'] }] },
+  ] }, true, false] },
   originalPrice: 1,
   discountedPrice: 1,
   currency: 1,
@@ -76,9 +80,18 @@ function generateProductCodes() {
 }
 
 // إنشاء منتج جديد
+function parseOfferWindow(offerStartsAt, offerEndsAt) {
+  const { toDate } = require('../services/offerPricing');
+  const start = offerStartsAt ? toDate(offerStartsAt) : null;
+  const end = offerEndsAt ? toDate(offerEndsAt) : null;
+  if ((offerStartsAt && !start) || (offerEndsAt && !end)) return { error: 'تاريخ العرض غير صالح' };
+  if (start && end && end <= start) return { error: 'تاريخ نهاية العرض يجب أن يكون بعد تاريخ البداية' };
+  return { start, end };
+}
+
 exports.createProduct = async (req, res) => {
   const { storeId } = req.params;
-  const { productName, description, detailedDescription, price, hasOffer, originalPrice, discountedPrice, currency, stock, lowStockThreshold, category, optionsEnabled, optionGroups, costPrice } = req.body;
+  const { productName, description, detailedDescription, price, hasOffer, originalPrice, discountedPrice, offerStartsAt, offerEndsAt, currency, stock, lowStockThreshold, category, optionsEnabled, optionGroups, costPrice } = req.body;
   const userId = req.user.userId;
   const file = req.file;
 
@@ -128,6 +141,9 @@ exports.createProduct = async (req, res) => {
       logger.warn('product_create_missing_offer_fields', { storeId });
       return res.status(400).json({ message: 'السعر الأصلي والسعر بعد الخصم مطلوبان عند تفعيل العرض' });
     }
+
+    const offerWindow = offerEnabled ? parseOfferWindow(offerStartsAt, offerEndsAt) : { start: null, end: null };
+    if (offerWindow.error) return res.status(400).json({ message: offerWindow.error });
 
     // التحقق من القسم إذا تم إرساله
     let categoryId = null;
@@ -211,6 +227,8 @@ exports.createProduct = async (req, res) => {
       price: parseFloat(price),
       costPrice: costPrice !== undefined ? parseFloat(costPrice) : 0,
       hasOffer: offerEnabled,
+      offerStartsAt: offerWindow.start,
+      offerEndsAt: offerWindow.end,
       originalPrice: offerEnabled ? parseFloat(originalPrice) : undefined,
       discountedPrice: offerEnabled ? parseFloat(discountedPrice) : undefined,
       currency,
@@ -266,7 +284,7 @@ exports.createProduct = async (req, res) => {
 // تعديل منتج
 exports.updateProduct = async (req, res) => {
   const { storeId, productId } = req.params;
-  const { productName, description, detailedDescription, price, hasOffer, originalPrice, discountedPrice, currency, stock, lowStockThreshold, category, optionsEnabled, optionGroups, costPrice } = req.body;
+  const { productName, description, detailedDescription, price, hasOffer, originalPrice, discountedPrice, offerStartsAt, offerEndsAt, currency, stock, lowStockThreshold, category, optionsEnabled, optionGroups, costPrice } = req.body;
   const userId = req.user.userId;
   const file = req.file;
 
@@ -347,6 +365,12 @@ exports.updateProduct = async (req, res) => {
     product.hasOffer = hasOffer === "yes" || hasOffer === true;
     product.originalPrice = product.hasOffer ? parseFloat(originalPrice) : undefined;
     product.discountedPrice = product.hasOffer ? parseFloat(discountedPrice) : undefined;
+    {
+      const w = product.hasOffer ? parseOfferWindow(offerStartsAt, offerEndsAt) : { start: null, end: null };
+      if (w.error) return res.status(400).json({ message: w.error });
+      product.offerStartsAt = w.start;
+      product.offerEndsAt = w.end;
+    }
     product.currency = currency || product.currency;
     product.stock = stock !== undefined ? parseInt(stock) : product.stock;
     product.lowStockThreshold = lowStockThreshold !== undefined ? parseInt(lowStockThreshold) : product.lowStockThreshold;

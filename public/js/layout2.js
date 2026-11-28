@@ -336,7 +336,7 @@
   // دالة مساعدة لبناء بطاقة منتج
   function productCard(p, enableCart){
     const price = p.hasOffer && p.discountedPrice ? p.discountedPrice : p.price;
-    const priceHtml = `<div class="price">${S.esc(price)} <span style="font-size:12px;color:#6b7280">${S.esc(p.currency||'')}</span></div>`;
+    const priceHtml = S.priceBlock(p) + S.stockLabel(p);
     // حساب البادجات على الصورة: خصم / جديد / الأكثر مبيعاً
     const wasPrice = p.hasOffer && p.originalPrice ? Number(p.originalPrice) : null;
     const nowPrice = Number(price||0);
@@ -366,7 +366,7 @@
           ${priceHtml}
           ${p.description?`<div class="desc">${S.esc(p.description)}</div>`:''}
           <div class="actions">
-            ${enableCart?`<button class="btn btn-primary" data-add="${S.esc(p._id)}"><i class=\"fa-solid fa-cart-plus\"></i> أضف للسلة</button>`:''}
+            ${enableCart?`<button class="btn btn-primary" data-add="${S.esc(p._id)}" ${S.outOfStock(p)?'disabled aria-disabled="true"':''}><i class=\"fa-solid fa-cart-plus\"></i> ${S.outOfStock(p)?'نفد المخزون':'أضف للسلة'}</button>`:''}
             <button class="icon-btn" title="عرض المنتج" aria-label="عرض المنتج" data-view="${S.esc(p._id)}"><i class="fa-regular fa-eye"></i></button>
             <button class="icon-btn" title="مشاركة" aria-label="مشاركة" data-share="${S.esc(p._id)}"><i class="fa-solid fa-share-nodes"></i></button>
           </div>
@@ -421,7 +421,7 @@
       if (p){
         ctas = `
           <a class="cta" href="?product=${S.esc(p._id)}" data-view="${S.esc(p._id)}"><i class="fa-regular fa-eye"></i> عرض</a>
-          ${STORE_REF?.adminConfig?.enableCart?`<button class="cta" data-add="${S.esc(p._id)}" style="display:inline-flex;align-items:center;gap:6px;"><i class=\"fa-solid fa-cart-plus\"></i> أضف للسلة</button>`:''}
+          ${STORE_REF?.adminConfig?.enableCart?`<button class="cta" data-add="${S.esc(p._id)}" ${S.outOfStock(p)?'disabled aria-disabled="true"':''} style="display:inline-flex;align-items:center;gap:6px;"><i class=\"fa-solid fa-cart-plus\"></i> ${S.outOfStock(p)?'نفد المخزون':'أضف للسلة'}</button>`:''}
         `;
       }
     } else if (b.linkType === 'external' && b.externalUrl){
@@ -764,7 +764,7 @@
           ${optionsHtml}
           ${wasPrice?`<div class="offer-pill" title="وفرت ${S.esc(saved)} ${S.esc(p.currency||'')}">خصم ${S.esc(percent||0)}% • وفرت ${S.esc(saved)} ${S.esc(p.currency||'')}</div>`:''}
           <div class="actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            ${STORE_REF?.adminConfig?.enableCart?`<button class="btn btn-primary" data-add="${S.esc(p._id)}"><i class=\"fa-solid fa-cart-plus\"></i> أضف للسلة</button>`:''}
+            ${STORE_REF?.adminConfig?.enableCart?`<button class="btn btn-primary" data-add="${S.esc(p._id)}" ${S.outOfStock(p)?'disabled aria-disabled="true"':''}><i class=\"fa-solid fa-cart-plus\"></i> ${S.outOfStock(p)?'نفد المخزون':'أضف للسلة'}</button>`:''}
             <button class="btn btn-outline" data-close>رجوع</button>
             <button class="btn btn-outline" data-share="${S.esc(p._id)}"><i class="fa-solid fa-share-nodes"></i> مشاركة</button>
           </div>
