@@ -16,7 +16,7 @@
       name_short: 'Product name must be at least 3 characters.', price_bad: 'Enter a valid price.', stock_bad: 'Enter a valid stock quantity (0 or more).',
       offer_bad: 'The price after discount must be lower than the price before discount.', error_generic: 'Something went wrong. Try again.',
       stock_label: 'Stock', no_image: 'No image', offer_tag: 'Offer', keep_image: 'Leave empty to keep the current image.',
-      low_stock: 'Low stock', out_stock: 'Out of stock', pct: 'Discount % (fills the price after discount)', starts: 'Offer starts (optional)', ends: 'Offer ends (optional)', date_bad: 'The offer end date must be after the start date.', offer_hint: 'The old price shows crossed out with a % badge on your store.', low_note: 'products low or out of stock', cat: 'Category (optional, type a new one or pick an existing one)', cats: 'Categories', cat_del: 'Delete category', cat_del_confirm: 'Delete this category? Its products stay in the store without a category.', cat_fail: 'Could not save the category.'
+      low_stock: 'Low stock', out_stock: 'Out of stock', pct: 'Discount % (fills the price after discount)', starts: 'Offer starts (optional)', ends: 'Offer ends (optional)', date_bad: 'The offer end date must be after the start date.', offer_hint: 'The old price shows crossed out with a % badge on your store.', low_note: 'products low or out of stock', cat: 'Category (optional, type a new one or pick an existing one)', cats: 'Categories', cat_del: 'Delete category', cat_del_confirm: 'Delete this category? Its products stay in the store without a category.', cat_fail: 'Could not save the category.', cat_ren: 'Rename category', cat_ren_prompt: 'New category name'
     },
     ar: {
       title: 'المنتجات', count: 'منتج', add: 'إضافة منتج', empty: 'لسه مفيش منتجات. أضف أول منتج عشان العملاء يقدروا يطلبوا.',
@@ -28,7 +28,7 @@
       name_short: 'اسم المنتج لازم يكون 3 حروف على الأقل.', price_bad: 'اكتب سعر صحيح.', stock_bad: 'اكتب كمية صحيحة (صفر أو أكتر).',
       offer_bad: 'السعر بعد الخصم لازم يكون أقل من السعر قبل الخصم.', error_generic: 'حصل خطأ. حاول تاني.',
       stock_label: 'المخزون', no_image: 'بدون صورة', offer_tag: 'عرض', keep_image: 'سيبه فاضي عشان تحتفظ بالصورة الحالية.',
-      low_stock: 'مخزون قليل', out_stock: 'نفد المخزون', pct: 'نسبة الخصم % (بتحسب السعر بعد الخصم)', starts: 'بداية العرض (اختياري)', ends: 'نهاية العرض (اختياري)', date_bad: 'تاريخ نهاية العرض لازم يكون بعد تاريخ البداية.', offer_hint: 'السعر القديم بيظهر مشطوب مع نسبة الخصم في متجرك.', low_note: 'منتج مخزونه قليل أو خلص', cat: 'القسم (اختياري، اكتب قسم جديد أو اختار من الموجودين)', cats: 'الأقسام', cat_del: 'حذف القسم', cat_del_confirm: 'حذف القسم ده؟ المنتجات هتفضل في المتجر بدون قسم.', cat_fail: 'تعذر حفظ القسم.'
+      low_stock: 'مخزون قليل', out_stock: 'نفد المخزون', pct: 'نسبة الخصم % (بتحسب السعر بعد الخصم)', starts: 'بداية العرض (اختياري)', ends: 'نهاية العرض (اختياري)', date_bad: 'تاريخ نهاية العرض لازم يكون بعد تاريخ البداية.', offer_hint: 'السعر القديم بيظهر مشطوب مع نسبة الخصم في متجرك.', low_note: 'منتج مخزونه قليل أو خلص', cat: 'القسم (اختياري، اكتب قسم جديد أو اختار من الموجودين)', cats: 'الأقسام', cat_del: 'حذف القسم', cat_del_confirm: 'حذف القسم ده؟ المنتجات هتفضل في المتجر بدون قسم.', cat_fail: 'تعذر حفظ القسم.', cat_ren: 'تعديل اسم القسم', cat_ren_prompt: 'الاسم الجديد للقسم'
     }
   };
 
@@ -89,7 +89,7 @@
       if (!state.products.length) return '<p style="opacity:.8">' + esc(T.empty) + '</p>';
       var lc = lowCount();
       var chips = state.cats.length ? '<div style="margin-bottom:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;"><span style="opacity:.8;font-size:13px;">' + esc(T.cats) + ':</span>' + state.cats.map(function (c) {
-        return '<span style="background:rgba(255,255,255,.08);border-radius:999px;padding:2px 10px;font-size:13px;">' + esc(c.name) + ' <button type="button" aria-label="' + esc(T.cat_del) + '" title="' + esc(T.cat_del) + '" data-cat-del="' + esc(c._id) + '" style="background:none;border:none;color:inherit;cursor:pointer;">&times;</button></span>';
+        return '<span style="background:rgba(255,255,255,.08);border-radius:999px;padding:2px 10px;font-size:13px;">' + esc(c.name) + ' <button type="button" aria-label="' + esc(T.cat_ren) + '" title="' + esc(T.cat_ren) + '" data-cat-ren="' + esc(c._id) + '" style="background:none;border:none;color:inherit;cursor:pointer;">&#9998;</button><button type="button" aria-label="' + esc(T.cat_del) + '" title="' + esc(T.cat_del) + '" data-cat-del="' + esc(c._id) + '" style="background:none;border:none;color:inherit;cursor:pointer;">&times;</button></span>';
       }).join('') + '</div>' : '';
       return chips + (lc ? '<div role="status" style="margin-bottom:10px;padding:8px 12px;border-radius:8px;background:rgba(245,158,11,.15);color:#f59e0b;">⚠ ' + esc(lc) + ' ' + esc(T.low_note) + '</div>' : '') + '<div style="display:grid;gap:10px;">' + state.products.map(function (p) {
         var img = safeImg(p.imageUrl || (p.images && p.images[0]));
@@ -163,6 +163,16 @@
           request(base + '/' + encodeURIComponent(id), {}, { operation: 'read' }).then(function (full) {
             state.products = state.products.map(function (x) { return x._id === id && full && full._id ? Object.assign({}, x, full) : x; });
           }).catch(function () {}).then(function () { state.editing = id; state.msg = null; render(); });
+        });
+      });
+      [].forEach.call(root.querySelectorAll('[data-cat-ren]'), function (b) {
+        b.addEventListener('click', function () {
+          var id = b.getAttribute('data-cat-ren');
+          var nn = global.prompt ? global.prompt(T.cat_ren_prompt, catName(id)) : null;
+          nn = nn ? String(nn).trim() : '';
+          if (!nn || nn === catName(id)) return;
+          request(catBase + '/' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify({ categoryName: nn }) }, { operation: 'mutation' })
+            .then(function () { return load(); }).catch(function (e) { flash(false, errText(e)); render(); });
         });
       });
       [].forEach.call(root.querySelectorAll('[data-cat-del]'), function (b) {

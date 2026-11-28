@@ -16,8 +16,17 @@
     if (u && (u.protocol === 'http:' || u.protocol === 'https:')) return esc(raw);
     return esc(fallback || '');
   }
+  // Neutral placeholder for products without an image (no broken-image icon).
+  const PH = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="#f1f3f5"/><g fill="none" stroke="#adb5bd" stroke-width="10" stroke-linejoin="round"><rect x="140" y="95" width="120" height="95" rx="12"/><circle cx="200" cy="142" r="24"/></g></svg>');
+  try {
+    document.addEventListener('error', function(e){
+      const t = e.target;
+      if (t && t.tagName === 'IMG' && t.src !== PH && !t.dataset.phDone) { t.dataset.phDone = '1'; t.src = PH; t.alt = ''; }
+    }, true);
+  } catch(_){}
   function img(v, fallback){
     const raw = v == null ? '' : String(v).trim();
+    if (!raw && (!fallback || /icons\/icon-512\.png$/.test(fallback))) return PH;
     if (/^data:image\/(png|jpe?g|gif|webp|avif|svg\+xml)[;,]/i.test(raw)) return esc(raw);
     return url(raw, fallback);
   }
