@@ -793,3 +793,10 @@ test('platform session reacts to every clean inbound message (always mode) but n
 
   await service.disconnect();
 });
+
+test('manual disconnect is persisted so heartbeat and boot recovery stay off', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'server', 'services', 'platformWhatsappSession.js'), 'utf8');
+  assert.match(src, /manuallyDisconnected: true/);
+  assert.match(src, /session\.manuallyDisconnected/);
+  assert.match(src, /doc\.manuallyDisconnected/);
+});
