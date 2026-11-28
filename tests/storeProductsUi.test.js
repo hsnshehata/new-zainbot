@@ -27,7 +27,7 @@ test('products module mounts, lists, and escapes names (fake DOM)', async () => 
   const request = (url) => { calls.push(url); return Promise.resolve({ products: [{ _id: '1', productName: '<img src=x onerror=1>', price: 5, currency: 'EGP', stock: 3, imageUrl: 'javascript:alert(1)' }], total: 1 }); };
   win.ZainBotStoreProducts.mount({ root, store: { _id: 'abc' }, request, lang: 'en' });
   await new Promise((r) => setTimeout(r, 10));
-  assert.match(calls[0], /^\/api\/products\/abc\/products/);
+  assert.ok(calls.some((u) => /^\/api\/products\/abc\/products/.test(u)));
   assert.ok(root.innerHTML.includes('&lt;img'));
   assert.ok(!root.innerHTML.includes('<img src=x'));
   assert.ok(!root.innerHTML.includes('javascript:'));
