@@ -11,7 +11,9 @@ const normalizeStoreLink = (value = '') => {
     .toLowerCase()
     .trim()
     .replace(/\s+/g, '-')
-    .replace(/[^a-z0-9_-]/g, '');
+    .replace(/[^a-z0-9_-]/g, '')
+    .replace(/-{2,}/g, '-')
+    .replace(/^[-_]+|[-_]+$/g, '');
 };
 
 // دالة مساعدة لتوليد storeLink فريد
@@ -417,3 +419,4 @@ exports.getMyStore = async (req, res) => {
     return res.status(500).json({ message: 'تعذر جلب المتجر' });
   }
 };
+exports._normalizeStoreLink = normalizeStoreLink;

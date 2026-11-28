@@ -107,7 +107,7 @@
   }
 
   function normalizeLink(value) {
-    return String(value || '').toLowerCase().trim().replace(/\s+/g, '-').replace(/[^a-z0-9_-]/g, '');
+    return String(value || '').toLowerCase().trim().replace(/\s+/g, '-').replace(/[^a-z0-9_-]/g, '').replace(/-{2,}/g, '-').replace(/^[-_]+|[-_]+$/g, '');
   }
 
   function storeUrl(link) {
