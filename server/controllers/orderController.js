@@ -17,6 +17,9 @@ const orderOps = require('../services/orderOps');
 const { upsertFromOrder } = require('./customersController');
 const logger = require('../logger');
 
+const MAX_ORDER_LINES = 50;
+const MAX_LINE_QUANTITY = 999;
+
 // إنشاء طلب جديد
 exports.createOrder = async (req, res) => {
   const { storeId } = req.params;
@@ -31,6 +34,9 @@ exports.createOrder = async (req, res) => {
     couponCode
   } = req.body;
   const userId = req.user ? req.user.userId : null; // الزبون ممكن يكون زائر
+  // A coupon use that was consumed but never attached to a saved order is
+  // returned in the catch block, so an unexpected error cannot burn a use.
+  let couponToRelease = null;
 
   const sanitizeWhatsapp = (value = '') => {
     const trimmed = String(value || '').trim();
@@ -51,6 +57,9 @@ exports.createOrder = async (req, res) => {
     });
 
     // التحقق من وجود المتجر
+    if (!mongoose.Types.ObjectId.isValid(String(storeId))) {
+      return res.status(404).json({ message: 'المتجر غير موجود' });
+    }
     const store = await Store.findById(storeId);
     if (!store) {
       logger.warn('order_create_store_not_found', { storeId });
@@ -63,11 +72,18 @@ exports.createOrder = async (req, res) => {
       return res.status(400).json({ message: 'يجب إرسال قائمة منتجات صالحة' });
     }
 
-    const safeCustomerName = typeof customerName === 'string' ? customerName.trim() : '';
-    const sanitizedWhatsapp = sanitizeWhatsapp(customerWhatsapp);
-    const safeEmail = typeof customerEmail === 'string' ? customerEmail.trim() : '';
-    const safeAddress = typeof customerAddress === 'string' ? customerAddress.trim() : '';
-    const safeNote = typeof customerNote === 'string' ? customerNote.trim() : '';
+    if (products.some((p) => !p || typeof p !== 'object')) {
+      return res.status(400).json({ message: 'يجب إرسال قائمة منتجات صالحة' });
+    }
+    if (products.length > MAX_ORDER_LINES) {
+      return res.status(400).json({ message: 'عدد المنتجات في الطلب كبير جدًا.' });
+    }
+
+    const safeCustomerName = typeof customerName === 'string' ? customerName.trim().slice(0, 120) : '';
+    const sanitizedWhatsapp = sanitizeWhatsapp(customerWhatsapp).slice(0, 20);
+    const safeEmail = typeof customerEmail === 'string' ? customerEmail.trim().slice(0, 200) : '';
+    const safeAddress = typeof customerAddress === 'string' ? customerAddress.trim().slice(0, 500) : '';
+    const safeNote = typeof customerNote === 'string' ? customerNote.trim().slice(0, 1000) : '';
     const safePaymentMethod = paymentMethod === 'cash_on_delivery' ? 'cash_on_delivery' : 'whatsapp_confirmation';
 
     if (!safeCustomerName || sanitizedWhatsapp.length < 6) {
@@ -130,7 +146,7 @@ exports.createOrder = async (req, res) => {
     for (const item of products) {
       const key = String(item && item.productId || '');
       const qty = Number(item && item.quantity);
-      if (!key || !Number.isFinite(qty) || qty <= 0) {
+      if (!key || !mongoose.Types.ObjectId.isValid(key) || !Number.isInteger(qty) || qty <= 0 || qty > MAX_LINE_QUANTITY) {
         logger.warn('order_create_invalid_quantity', { storeId, item });
         return res.status(400).json({ message: 'تم إرسال كمية غير صالحة لأحد المنتجات.' });
       }
@@ -224,6 +240,7 @@ exports.createOrder = async (req, res) => {
         return res.status(400).json({ code: 'COUPON_USED_UP', message: 'كود الخصم وصل للحد الأقصى من الاستخدام' });
       }
       appliedCoupon = couponDoc;
+      couponToRelease = couponDoc._id;
       discountAmount = evaluated.discount;
       totalPrice = Math.round((totalPrice - discountAmount) * 100) / 100;
     }
@@ -299,7 +316,9 @@ exports.createOrder = async (req, res) => {
       logger.info('order_create_key_freed_retry', { storeId });
     }
   }
+  if (saved) couponToRelease = null;
   if (!saved) {
+    couponToRelease = null;
     if (appliedCoupon) await couponService.releaseUse(Coupon, appliedCoupon._id).catch(() => {});
     return res.status(503).json({ message: 'الطلب قيد المعالجة. حاول مرة أخرى بعد لحظات.' });
   }
@@ -390,6 +409,7 @@ exports.createOrder = async (req, res) => {
 
     res.status(201).json(newOrder);
   } catch (err) {
+    if (couponToRelease) await couponService.releaseUse(Coupon, couponToRelease).catch(() => {});
     logger.error('order_create_error', { storeId, err: err.message, stack: err.stack });
     res.status(500).json({ message: 'خطأ في إنشاء الطلب' });
   }
