@@ -52,6 +52,8 @@ const orderSchema = new mongoose.Schema({
     trim: true,
     default: 'EGP'
   },
+  couponCode: { type: String, trim: true, default: '' },
+  discountAmount: { type: Number, default: 0, min: 0 },
   status: { 
     type: String, 
     enum: ['pending', 'confirmed', 'shipped', 'delivered', 'cancelled'], 
