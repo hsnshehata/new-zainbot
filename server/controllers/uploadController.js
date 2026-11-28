@@ -90,4 +90,52 @@ async function uploadToImgbb(file, options = {}) {
   }
 }
 
-module.exports = { uploadToImgbb };
+
+// Cloudinary (signed REST upload, no extra package). CLOUDINARY_URL=cloudinary://key:secret@cloud
+function parseCloudinaryUrl(raw = process.env.CLOUDINARY_URL) {
+  if (!raw) return null;
+  const m = String(raw).trim().match(/^cloudinary:\/\/([^:]+):([^@]+)@(.+)$/);
+  return m ? { apiKey: m[1], apiSecret: m[2], cloudName: m[3] } : null;
+}
+
+async function uploadToCloudinary(file, options = {}) {
+  const cfg = parseCloudinaryUrl();
+  if (!cfg) throw new Error('cloudinary_not_configured');
+  if (!file || !file.buffer || !file.size) throw new Error('الصورة غير صالحة أو فاضية');
+  const crypto = require('crypto');
+  const timestamp = Math.floor(Date.now() / 1000);
+  const params = {
+    folder: options.folder || 'zainbot-store',
+    timestamp,
+    transformation: 'c_limit,w_1200,h_1200,q_auto,f_auto',
+  };
+  const toSign = Object.keys(params).sort().map((k) => `${k}=${params[k]}`).join('&');
+  const signature = crypto.createHash('sha1').update(toSign + cfg.apiSecret).digest('hex');
+  const form = new FormData();
+  form.append('file', `data:${file.mimetype || 'image/jpeg'};base64,${file.buffer.toString('base64')}`);
+  Object.entries(params).forEach(([k, v]) => form.append(k, String(v)));
+  form.append('api_key', cfg.apiKey);
+  form.append('signature', signature);
+  const res = await axios.post(`https://api.cloudinary.com/v1_1/${cfg.cloudName}/image/upload`, form, {
+    headers: form.getHeaders(),
+    timeout: 25000,
+    maxBodyLength: Infinity,
+    maxContentLength: Infinity,
+  });
+  if (!res.data || !res.data.secure_url) throw new Error('cloudinary_no_url');
+  return { url: res.data.secure_url, displayUrl: res.data.secure_url, provider: 'cloudinary' };
+}
+
+// Cloudinary first, imgbb fallback. Existing stored URLs are untouched.
+async function uploadImage(file, options = {}) {
+  if (parseCloudinaryUrl()) {
+    try {
+      return await uploadToCloudinary(file, options);
+    } catch (err) {
+      logger.warn('cloudinary_upload_failed_fallback_imgbb', { err: err.message });
+    }
+  }
+  return uploadToImgbb(file, options);
+}
+
+module.exports = { uploadToImgbb, uploadToCloudinary, uploadImage, parseCloudinaryUrl };

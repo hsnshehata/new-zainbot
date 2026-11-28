@@ -4,7 +4,7 @@ const Product = require('../models/Product');
 const Store = require('../models/Store');
 const Category = require('../models/Category');
 const Order = require('../models/Order');
-const { uploadToImgbb } = require('./uploadController');
+const { uploadImage } = require('./uploadController');
 const mongoose = require('mongoose');
 const Bot = require('../models/Bot');
 const logger = require('../logger');
@@ -160,7 +160,7 @@ exports.createProduct = async (req, res) => {
     let imageUrl = '';
     if (file) {
       try {
-        const uploadResult = await uploadToImgbb(file);
+        const uploadResult = await uploadImage(file);
         // استخدم رابط العرض المباشر للصورة لضمان الظهور الصحيح في الواجهة
         imageUrl = uploadResult.displayUrl || uploadResult.url;
         logger.info('product_image_uploaded', { storeId, imageUrl });
@@ -343,7 +343,7 @@ exports.updateProduct = async (req, res) => {
     // رفع الصورة إذا وجدت
     if (file) {
       try {
-        const uploadResult = await uploadToImgbb(file);
+        const uploadResult = await uploadImage(file);
         // استخدم رابط العرض المباشر للصورة لضمان الظهور الصحيح في الواجهة
         product.imageUrl = uploadResult.displayUrl || uploadResult.url;
         logger.info('product_image_updated', { storeId, productId, imageUrl: product.imageUrl });
