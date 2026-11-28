@@ -299,6 +299,7 @@
           writeCart({});
           updateCartBadge();
           listEl.innerHTML = `<div style=\"text-align:center;color:#10b981;padding:24px;\">تم تسجيل الطلب بنجاح، سنقوم بالتواصل معك قريبًا</div>`;
+          totalEl.textContent = `0.00 ${currency}`;
           checkoutEl.innerHTML = '';
           // في حالة المحفظة/إنستاباي: توجيه للواتساب برسالة تفاصيل الطلب
           if (payVal !== 'cod'){
