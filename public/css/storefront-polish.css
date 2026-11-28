@@ -128,3 +128,8 @@ img[data-ph-done] { object-fit: contain !important; background: #f2f4f7; }
   .cart-drawer { inline-size: 100vw !important; }
   .about-classic .wrap { padding: 24px 16px; }
 }
+
+/* Overlays always sit above the floating header/toolbar */
+.cart-drawer-backdrop { z-index: 200 !important; }
+.product-detail-backdrop { z-index: 210 !important; }
+.product-detail .info { align-content: start; }
