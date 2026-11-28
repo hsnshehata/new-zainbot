@@ -190,6 +190,11 @@ function createWhatsAppSessionManager(options = {}) {
   }
 
   async function handleIncomingMessage(runtime, message) {
+    // A runtime that was stopped or unlinked must never answer, even if its
+    // browser client lingers after a failed logout.
+    if (!runtime || runtime.stopped || runtimes.get(String(runtime.botId)) !== runtime) {
+      return;
+    }
     const blockedHitCount = recordBlockedSenderHit(message?.from, blockedSenders);
     if (blockedHitCount > 0) {
       log.debug('whatsapp_blocked_sender_ignored', { hits: blockedHitCount });
@@ -327,6 +332,7 @@ function createWhatsAppSessionManager(options = {}) {
     const runtime = runtimes.get(String(botId));
     if (!runtime) return;
     runtimes.delete(String(botId));
+    runtime.stopped = true;
     clearReadyWatchdog(runtime);
     if (runtime.leaseTimer) clearInterval(runtime.leaseTimer);
 
@@ -342,6 +348,12 @@ function createWhatsAppSessionManager(options = {}) {
         error: safeErrorCode(error),
       });
     } finally {
+      // If logout failed the browser may still be alive and listening:
+      // detach handlers and force-destroy it.
+      try { runtime.client.removeAllListeners?.(); } catch (_) { /* ignore */ }
+      if (logout) {
+        try { await runtime.client.destroy(); } catch (_) { /* already closed */ }
+      }
       if (release) {
         await leaseService.release(runtime.resourceKey).catch(() => {});
       }
