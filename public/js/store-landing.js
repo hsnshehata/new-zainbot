@@ -106,7 +106,7 @@
         f.href = 'https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap';
         document.head.appendChild(f);
       } catch (_) {}
-      try { await loadCSS('/css/storefront-polish.css?v=20261128-1'); } catch (_) {}
+      try { await loadCSS('/css/storefront-polish.css?v=20261128-2'); } catch (_) {}
       await loadScript('/js/storefront-safe.js');
       await loadScript(assets.js);
 
