@@ -125,4 +125,4 @@
 .checkout-form input, .checkout-form textarea { padding:10px; border:1px solid #e5e7eb; border-radius:10px; }
 
 @media (max-width: 900px){ .featured-grid{ grid-template-columns: repeat(2,1fr);} .categories-show{ grid-template-columns: repeat(2,1fr);} }
-@media (max-width: 520px){ .featured-grid,.categories-show{ grid-template-columns: 1fr; } .header-classic .wrap{ flex-wrap:wrap; } }
+@media (max-width: 520px){ .featured-grid,.categories-show{ grid-template-columns: 1fr; } .header-classic, .header-classic.scrolled{ height:auto; min-height:60px; } .header-classic .wrap{ flex-wrap:wrap; height:auto; row-gap:6px; padding:8px 16px; } }
