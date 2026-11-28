@@ -8,13 +8,13 @@
       title: 'Store orders', empty: 'No store orders yet.', loading: 'Loading...', load_failed: 'Could not load orders.', refresh: 'Refresh',
       pending: 'Waiting for confirmation', confirmed: 'Confirmed', shipped: 'Shipped', delivered: 'Delivered', cancelled: 'Cancelled',
       cod: 'Cash on delivery', wa: 'WhatsApp confirmation', total: 'Total', discount: 'Discount', code: 'Code', updated: 'Order status updated.',
-      error_generic: 'Something went wrong. Try again.', status: 'Status', more: 'Showing the latest 30 orders.'
+      error_generic: 'Something went wrong. Try again.', status: 'Status', del: 'Delete order', del_confirm: 'Delete this cancelled order permanently?', deleted: 'Order deleted.', more: 'Showing the latest 30 orders.'
     },
     ar: {
       title: 'طلبات المتجر', empty: 'لسه مفيش طلبات من المتجر.', loading: 'جارٍ التحميل...', load_failed: 'تعذر تحميل الطلبات.', refresh: 'تحديث',
       pending: 'في انتظار التأكيد', confirmed: 'مؤكد', shipped: 'تم الشحن', delivered: 'تم التسليم', cancelled: 'ملغي',
       cod: 'الدفع عند الاستلام', wa: 'تأكيد على واتساب', total: 'الإجمالي', discount: 'الخصم', code: 'الكود', updated: 'تم تحديث حالة الطلب.',
-      error_generic: 'حصل خطأ. حاول تاني.', status: 'الحالة', more: 'بنعرض آخر 30 طلب.'
+      error_generic: 'حصل خطأ. حاول تاني.', status: 'الحالة', del: 'حذف الطلب', del_confirm: 'تحذف الطلب الملغي ده نهائيًا؟', deleted: 'تم حذف الطلب.', more: 'بنعرض آخر 30 طلب.'
     }
   };
   var STATUSES = ['pending', 'confirmed', 'shipped', 'delivered', 'cancelled'];
@@ -47,7 +47,8 @@
         '<div style="font-size:14px;">' + esc(T.total) + ': <strong>' + esc(Number(o.totalPrice || 0).toFixed(2)) + ' ' + esc(o.currency || 'EGP') + '</strong>' +
         (o.discountAmount > 0 ? ' · ' + esc(T.discount) + ' ' + esc(Number(o.discountAmount).toFixed(2)) + (o.couponCode ? ' (' + esc(T.code) + ' ' + esc(o.couponCode) + ')' : '') : '') +
         ' · ' + esc(o.paymentMethod === 'whatsapp_confirmation' ? T.wa : T.cod) + '</div>' +
-        '<label style="display:flex;gap:8px;align-items:center;">' + esc(T.status) + ' <select data-o-status="' + esc(o._id) + '">' + opt + '</select></label></div>';
+        '<label style="display:flex;gap:8px;align-items:center;">' + esc(T.status) + ' <select data-o-status="' + esc(o._id) + '">' + opt + '</select></label>' +
+        (o.status === 'cancelled' ? '<button type="button" class="btn btn-secondary btn-sm" data-o-del="' + esc(o._id) + '">' + esc(T.del) + '</button>' : '') + '</div>';
     }
     function render() {
       var body;
@@ -59,6 +60,14 @@
         '<p data-o-msg aria-live="polite" style="min-height:1.2em;color:' + (state.msg && state.msg.kind === 'error' ? '#dc2626' : '#059669') + ';">' + esc(state.msg ? state.msg.text : '') + '</p>' +
         '<div style="display:grid;gap:8px;">' + body + '</div></section>';
       var r = root.querySelector('[data-o-refresh]'); if (r) r.addEventListener('click', load);
+      root.querySelectorAll('[data-o-del]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          if (global.confirm && !global.confirm(T.del_confirm)) return;
+          request(base + '/' + encodeURIComponent(b.getAttribute('data-o-del')), { method: 'DELETE' }, { operation: 'mutation' })
+            .then(function () { state.msg = { kind: 'ok', text: T.deleted }; return load(); })
+            .catch(function (e) { state.msg = { kind: 'error', text: errText(e) }; return load(); });
+        });
+      });
       root.querySelectorAll('[data-o-status]').forEach(function (sel) {
         sel.addEventListener('change', function () {
           request(base + '/' + encodeURIComponent(sel.getAttribute('data-o-status')), { method: 'PUT', body: JSON.stringify({ status: sel.value }) }, { operation: 'mutation' })

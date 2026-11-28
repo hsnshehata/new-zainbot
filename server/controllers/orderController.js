@@ -497,3 +497,23 @@ exports.getOrders = async (req, res) => {
     res.status(500).json({ message: 'خطأ في جلب الطلبات' });
   }
 };
+
+
+// Merchant-only removal of a CANCELLED store order. Cancelled orders hold no stock,
+// so deleting one cannot affect inventory.
+exports.deleteCancelledOrder = async (req, res) => {
+  const { storeId, orderId } = req.params;
+  const userId = req.user.userId;
+  try {
+    const store = await Store.findOne({ _id: storeId, userId });
+    if (!store) return res.status(404).json({ message: 'المتجر غير موجود' });
+    const order = await Order.findOne({ _id: orderId, storeId });
+    if (!order) return res.status(404).json({ message: 'الطلب غير موجود' });
+    if (order.status !== 'cancelled') return res.status(409).json({ message: 'يمكن حذف الطلبات الملغية فقط' });
+    await Order.deleteOne({ _id: order._id, storeId });
+    return res.status(200).json({ ok: true });
+  } catch (error) {
+    logger.error('order_delete_failed', { storeId, orderId, error: error.message });
+    return res.status(500).json({ message: 'خطأ في الخادم' });
+  }
+};
