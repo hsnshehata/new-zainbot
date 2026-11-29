@@ -6988,8 +6988,24 @@
     }
 
     async function saveAgent(body, id) {
+      const errBox = (() => {
+        let el = document.getElementById('agentFormError');
+        if (!el && agentFormEl) {
+          el = document.createElement('div');
+          el.id = 'agentFormError';
+          el.setAttribute('role', 'alert');
+          el.style.cssText = 'margin:10px 0;padding:10px 12px;border-radius:8px;background:rgba(239,68,68,.15);border:1px solid #ef4444;color:#fca5a5;font-size:.9rem;display:none';
+          agentFormEl.insertBefore(el, agentFormEl.firstChild);
+        }
+        return el;
+      })();
+      if (errBox) errBox.style.display = 'none';
       const result = await apiFetch(id ? `/api/bots/${id}` : '/api/bots', { method: id ? 'PUT' : 'POST', body: JSON.stringify(body) });
-      if (!result || result.error || result.message && !result._id && !result.success) return alert(result?.message || (translations[currentLanguage] || translations.en).agent_save_failed);
+      if (!result || result.error || result.message && !result._id && !result.success) {
+        const msg = result?.message || (translations[currentLanguage] || translations.en).agent_save_failed;
+        if (errBox) { errBox.textContent = msg; errBox.style.display = 'block'; errBox.scrollIntoView?.({ block: 'nearest' }); }
+        return alert(msg);
+      }
       closeAgentDialog();
       await loadAgents();
       if (!id && result._id) refreshActiveBot(result);

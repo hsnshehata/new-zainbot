@@ -13,9 +13,13 @@ const ALL_AGENT_TOOL_KEYS = Object.freeze([
   'salesUpsellTool',
 ]);
 
+// Built-in tools that are always on and have no toggle in the dashboard. They do not count toward the
+// free-plan limit, otherwise the dashboard's own default (3 toggles + auto-tagging) is rejected on create.
+const BUILT_IN_TOOL_KEYS = Object.freeze(['messageClassificationTool']);
+
 function countActiveTools(agentTools) {
   if (!agentTools || typeof agentTools !== 'object') return 0;
-  return ALL_AGENT_TOOL_KEYS.filter((k) => agentTools[k] && agentTools[k].enabled === true).length;
+  return ALL_AGENT_TOOL_KEYS.filter((k) => !BUILT_IN_TOOL_KEYS.includes(k) && agentTools[k] && agentTools[k].enabled === true).length;
 }
 
 function normalizeSkills(agentSkills) {
@@ -51,6 +55,7 @@ function validateToolsAndSkillsLimits(userTier, agentTools, agentSkills, subscri
 
 module.exports = {
   ALL_AGENT_TOOL_KEYS,
+  BUILT_IN_TOOL_KEYS,
   countActiveTools,
   normalizeSkills,
   isFreeTier,

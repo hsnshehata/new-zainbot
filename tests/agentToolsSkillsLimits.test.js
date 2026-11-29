@@ -98,3 +98,22 @@ test('Free Plan update: a bot already over the limit can save without enabling m
   assert.equal(result.allowed, false);
   assert.equal(result.error, 'FREE_PLAN_TOOLS_LIMIT');
 });
+
+test('Free Plan create: dashboard default (3 toggles + built-in auto-tagging) is allowed', () => {
+  const tools = {
+    bookingTool: { enabled: true },
+    orderTrackingTool: { enabled: true },
+    whatsappNotificationTool: { enabled: false },
+    telegramNotificationTool: { enabled: false },
+    salesRecoveryTool: { enabled: true },
+    dailyDigestTool: { enabled: false },
+    salesUpsellTool: { enabled: false },
+    messageClassificationTool: { enabled: true, autoTag: true },
+  };
+  assert.equal(countActiveTools(tools), 3);
+  assert.equal(validateToolsAndSkillsLimits('free', tools, ['sales_consultant']).allowed, true);
+  const four = { ...tools, dailyDigestTool: { enabled: true } };
+  const r = validateToolsAndSkillsLimits('free', four, []);
+  assert.equal(r.allowed, false);
+  assert.equal(r.error, 'FREE_PLAN_TOOLS_LIMIT');
+});
