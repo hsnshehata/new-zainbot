@@ -166,8 +166,16 @@ function _setFacebookWebhookSubscriberForTests(subscriber) {
   facebookWebhookSubscriber = subscriber || defaultFacebookWebhookSubscriber;
 }
 
+// Never let a token value reach logs or responses (Graph messages can echo parts of it).
+function redactTokens(text, ...secrets) {
+  if (!text) return undefined;
+  let out = String(text);
+  for (const s of secrets) if (s && String(s).length > 8) out = out.split(String(s)).join('[token]');
+  return out.replace(/EA[A-Za-z0-9]{20,}/g, '[token]').slice(0, 300);
+}
+
 // دالة لتحويل توكن قصير المدى لتوكن طويل المدى
-const convertToLongLivedToken = async (shortLivedToken) => {
+const defaultConvertToLongLivedToken = async (shortLivedToken) => {
   const appId = process.env.FACEBOOK_APP_ID?.trim();
   const appSecret = process.env.FACEBOOK_APP_SECRET?.trim();
   const configuredVersion = process.env.META_GRAPH_API_VERSION?.trim() || 'v24.0';
@@ -199,13 +207,23 @@ const convertToLongLivedToken = async (shortLivedToken) => {
     }
     throw new Error('Failed to convert token: No access_token in response');
   } catch (err) {
+    const graphError = err.response?.data?.error || {};
     logger.error('facebook_token_exchange_failed', {
       status: err.response?.status,
       code: err.code,
+      graphCode: graphError.code,
+      graphSubcode: graphError.error_subcode,
+      graphType: graphError.type,
+      graphMessage: redactTokens(graphError.message, shortLivedToken),
     });
     throw err;
   }
 };
+
+let convertToLongLivedToken = defaultConvertToLongLivedToken;
+function _setTokenConverterForTests(fn) {
+  convertToLongLivedToken = fn || defaultConvertToLongLivedToken;
+}
 
 // جلب كل البوتات
 router.get('/', authenticate, botsController.getBots);
@@ -274,11 +292,26 @@ router.post('/:id/link-social', authenticate, validateBody(linkSocialSchema), as
         try {
           finalFacebookApiKey = await convertToLongLivedToken(facebookApiKey);
         } catch (err) {
-          return res.status(err.code === 'FACEBOOK_APP_NOT_CONFIGURED' ? 503 : 502).json({
-            success: false,
-            error: err.code || 'FACEBOOK_TOKEN_EXCHANGE_FAILED',
-            message: 'فشل التحقق من مفتاح فيسبوك أو تحويله',
-          });
+          if (err.code === 'FACEBOOK_APP_NOT_CONFIGURED') {
+            return res.status(503).json({
+              success: false,
+              error: err.code,
+              message: 'فشل التحقق من مفتاح فيسبوك أو تحويله',
+            });
+          }
+          const graphStatus = err.response?.status;
+          if (graphStatus && graphStatus >= 400 && graphStatus < 500) {
+            // Graph rejected the exchange (typically a page token, which cannot be exchanged, or a token from
+            // another app). Keep the token as sent and let the validation below decide if it is usable.
+            logger.warn('social_link_exchange_skipped_using_token_as_is', { botId, graphStatus });
+            finalFacebookApiKey = facebookApiKey;
+          } else {
+            return res.status(502).json({
+              success: false,
+              error: err.code || 'FACEBOOK_TOKEN_EXCHANGE_FAILED',
+              message: 'تعذر الاتصال بفيسبوك لتحويل المفتاح، حاول مرة أخرى بعد قليل',
+            });
+          }
         }
       }
       // التحقق من التوكن ومعرف الصفحة عبر Graph API قبل الحفظ
@@ -304,9 +337,14 @@ router.post('/:id/link-social', authenticate, validateBody(linkSocialSchema), as
       try {
         await facebookWebhookSubscriber({ pageId: facebookPageId, accessToken: finalFacebookApiKey });
       } catch (subscribeErr) {
+        const subGraph = subscribeErr.response?.data?.error || {};
         logger.warn('social_link_facebook_subscribe_failed', {
           botId,
           errorCode: subscribeErr.code || 'FACEBOOK_SUBSCRIBE_FAILED',
+          status: subscribeErr.response?.status,
+          graphCode: subGraph.code,
+          graphSubcode: subGraph.error_subcode,
+          graphMessage: redactTokens(subGraph.message, finalFacebookApiKey),
         });
         return res.status(subscribeErr.code === 'FACEBOOK_APP_NOT_CONFIGURED' ? 503 : 502).json({
           success: false,
@@ -422,4 +460,5 @@ router.delete('/:id', authenticate, botsController.deleteBot);
 
 module.exports = router;
 module.exports._setMetaLinkValidatorForTests = _setMetaLinkValidatorForTests;
+module.exports._setTokenConverterForTests = _setTokenConverterForTests;
 module.exports._setFacebookWebhookSubscriberForTests = _setFacebookWebhookSubscriberForTests;
