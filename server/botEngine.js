@@ -1,5 +1,6 @@
 // /server/botEngine.js
 const OpenAI = require('openai');
+const { buildCurrentTimeLine } = require('./utils/currentTimeContext');
 const mongoose = require('mongoose');
 const axios = require('axios');
 const FormData = require('form-data');
@@ -104,8 +105,8 @@ async function withTimeout(promise, ms = 20000) {
   }
 }
 // دالة لجلب الوقت الحالي
-function getCurrentTime() {
-  return new Date().toLocaleString('ar-EG', { timeZone: 'Africa/Cairo' });
+function getCurrentTime(timeZone) {
+  return buildCurrentTimeLine(new Date(), timeZone);
 }
 
 // Only attach Meta/WhatsApp platform tokens when fetching over HTTPS from the
