@@ -309,3 +309,55 @@ describe('link-social route validation hook', () => {
     }
   });
 });
+
+describe('link-social token exchange fallback', () => {
+  function findHandler(router) {
+    const layer = router.stack.find((entry) => entry.route && entry.route.path === '/:id/link-social');
+    return layer.route.stack[layer.route.stack.length - 1].handle;
+  }
+  function res() { return { statusCode: 200, body: undefined, status(v) { this.statusCode = v; return this; }, json(v) { this.body = v; return this; } }; }
+  const mkReq = () => ({
+    params: { id: '507f1f77bcf86cd799439011' },
+    body: { facebookApiKey: 'page-token-value', facebookPageId: '111', convertToLongLived: true },
+    requestId: 'r', auth: { actorUserId: 'u' }, bot: {},
+  });
+  async function run(converterError, validateOk) {
+    const Bot = require('../server/models/Bot');
+    const orig = Bot.findByIdAndUpdate;
+    let saved;
+    Bot.findByIdAndUpdate = async (id, upd) => { saved = upd.$set; return { _id: id }; };
+    botsRouter._setTokenConverterForTests(async () => { throw converterError; });
+    botsRouter._setMetaLinkValidatorForTests({
+      validateFacebook: async () => (validateOk ? { ok: true } : { ok: false, errorCode: 'META_TOKEN_INVALID' }),
+      validateInstagram: async () => ({ ok: true }),
+    });
+    botsRouter._setFacebookWebhookSubscriberForTests(async () => {});
+    const r = res();
+    try { await findHandler(botsRouter)(mkReq(), r, () => {}); } finally {
+      Bot.findByIdAndUpdate = orig;
+      botsRouter._setTokenConverterForTests();
+      botsRouter._setMetaLinkValidatorForTests();
+      botsRouter._setFacebookWebhookSubscriberForTests();
+    }
+    return { r, saved };
+  }
+  const graph400 = () => Object.assign(new Error('bad'), { response: { status: 400, data: { error: { code: 190 } } } });
+
+  test('Graph 400 on exchange (page token) falls back to the token as sent when it validates', async () => {
+    const { r, saved } = await run(graph400(), true);
+    assert.equal(r.statusCode, 200);
+    assert.equal(saved.facebookApiKey, 'page-token-value');
+  });
+
+  test('Graph 400 on exchange with a token that does not validate returns 400 (not 502)', async () => {
+    const { r, saved } = await run(graph400(), false);
+    assert.equal(r.statusCode, 400);
+    assert.equal(r.body.error, 'META_TOKEN_INVALID');
+    assert.equal(saved, undefined);
+  });
+
+  test('network/5xx on exchange still returns 502', async () => {
+    const { r } = await run(Object.assign(new Error('timeout'), { code: 'ECONNABORTED' }), true);
+    assert.equal(r.statusCode, 502);
+  });
+});
