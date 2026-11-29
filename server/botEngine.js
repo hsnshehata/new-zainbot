@@ -1756,27 +1756,46 @@ async function processMessage(botId, userId, message, isImage = false, isVoice =
         }
 
         try {
-          const response = await withTimeout(
-            getAiCompletion({
-              model: 'gpt-4.1-nano-2025-04-14',
-              messages: [
-                { role: 'system', content: systemPrompt },
-                ...context,
-                {
-                  role: 'user',
-                  content: [
-                    { type: 'text', text: (userMessageContent && userMessageContent !== '[صورة]') ? userMessageContent : IMAGE_ONLY_NOTE },
-                    { type: 'image_url', image_url: { url: imageDataUrl } },
-                  ],
-                },
+          const visionMessages = [
+            { role: 'system', content: systemPrompt },
+            ...context,
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: (userMessageContent && userMessageContent !== '[صورة]') ? userMessageContent : IMAGE_ONLY_NOTE },
+                { type: 'image_url', image_url: { url: imageDataUrl } },
               ],
-              max_tokens: 1000,
-              feature: isCopilotMode ? 'copilot' : 'chat_reply',
-              stage: isCopilotMode ? 'draft_generate' : 'reply',
-              operationId: String(conversation._id),
-            }, bot, useBackup),
-            20000 // timeout 20 ثانية
-          );
+            },
+          ];
+          // The platform default model is the one this key is known to serve (text replies
+          // use it). The old hard-coded nano model failed instantly in production, so try
+          // the default first and keep nano only as a second attempt.
+          const visionModels = [];
+          try { visionModels.push(await getPlatformDefaultOpenAiModel()); } catch (_) { /* fall through to nano */ }
+          visionModels.push('gpt-4.1-nano-2025-04-14');
+          let response = null;
+          let lastVisionErr = null;
+          for (const visionModel of [...new Set(visionModels.filter(Boolean))]) {
+            try {
+              response = await withTimeout(
+                getAiCompletion({
+                  model: visionModel,
+                  messages: visionMessages,
+                  max_tokens: 1000,
+                  feature: isCopilotMode ? 'copilot' : 'chat_reply',
+                  stage: isCopilotMode ? 'draft_generate' : 'reply',
+                  operationId: String(conversation._id),
+                }, bot, useBackup),
+                20000 // timeout 20 ثانية
+              );
+              if (response?.choices?.[0]?.message?.content) break;
+              response = null;
+            } catch (visionErr) {
+              lastVisionErr = visionErr;
+              logger.warn('image_vision_model_failed', { model: visionModel, status: visionErr?.status, code: visionErr?.code, type: visionErr?.type, message: String(visionErr?.message || '').slice(0, 200), err: describeCaughtError(visionErr) });
+            }
+          }
+          if (!response) throw lastVisionErr || new Error('empty vision response');
           reply = response.choices[0].message.content || 'عذرًا، لم أتمكن من تحليل الصورة.';
           logger.info('🖼️ Image processed', { replyLength: (reply || '').length });
         } catch (err) {
