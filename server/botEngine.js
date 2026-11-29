@@ -220,6 +220,10 @@ function buildPinnedMediaAgent(protocol, hostname, addresses) {
     }
     const chosen = vetted[cursor % vetted.length];
     cursor += 1;
+    // Node 20+ (autoSelectFamily) calls lookup with { all: true } and expects an array.
+    if (_options && _options.all) {
+      return callback(null, [{ address: chosen.address, family: chosen.family }]);
+    }
     callback(null, chosen.address, chosen.family);
   };
   return new AgentCtor({ lookup });
@@ -1742,7 +1746,8 @@ async function processMessage(botId, userId, message, isImage = false, isVoice =
             imageDataUrl = await downloadImageToBase64(mediaUrl, finalChannel);
           } catch (err) {
             logger.error('image_media_download_failed', { err: describeCaughtError(err) });
-            return isCopilotMode ? null : 'عذرًا، لم أتمكن من تحميل الصورة. حاول إرسالها مرة أخرى.';
+            imageFallback = true;
+            break imageAnalysis;
           }
         } else {
           logger.error('image_media_url_invalid', { hasMediaUrl: Boolean(mediaUrl) });
@@ -1967,5 +1972,6 @@ module.exports = {
   getMediaAuthHeader,
   assertSafeMediaUrl,
   fetchImageAsBase64,
+  buildPinnedMediaAgent,
   transcribeAudio,
 };
