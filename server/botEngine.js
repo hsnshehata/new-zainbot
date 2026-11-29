@@ -680,10 +680,17 @@ function enforceTruthfulOrderReply(reply, extractionResult, bookingResult = null
   // On a turn where the customer was talking bookings, the honest default is
   // about bookings, not orders - an order-denial after a booking claim would
   // itself be a false statement.
+  // A tenant bot without a store has no product orders at all, so the order
+  // default ("no order registered, send product and quantity") is wrong for
+  // it: keep the unaffected sentences and add no order boilerplate.
+  if (opts.storeless) return keptText || STORELESS_NEUTRAL_REPLY;
   const bookingTalk = opts.bookingTalk || bookingOutcome === 'missing_date';
   const truthful = bookingTalk ? bookingTruthSentence(bookingResult) : customerTruthSentence(extractionResult);
   return keptText ? `${keptText}\n${truthful}` : truthful;
 }
+
+// رد محايد لبوت بلا متجر عندما لا يبقى من رده شيء بعد حذف جمل حالة طلب لا وجود لها.
+const STORELESS_NEUTRAL_REPLY = 'ممكن توضحلي أكتر عشان أقدر أساعدك؟';
 
 // ملاحظة حالة الطلب الصادقة التي تُلحق بالـ system prompt بعد الاستخلاص وقبل
 // توليد الرد: النموذج لا يؤكد إلا طلبًا محفوظًا فعليًا بحالة مؤكدة.
@@ -1842,7 +1849,7 @@ async function processMessage(botId, userId, message, isImage = false, isVoice =
     // A message mentioning orders keeps the order default even when a loose
     // booking keyword also matched (e.g. "ميعاد تسليم الاوردر").
     const bookingTalk = isBookingQuery(userMessageContent) && !/(طلب|اوردر|أوردر|order)/i.test(userMessageContent || '');
-    reply = enforceTruthfulOrderReply(reply, extractionResult, bookingResult, { bookingTalk });
+    reply = enforceTruthfulOrderReply(reply, extractionResult, bookingResult, { bookingTalk, storeless: storelessBot && String(bot._id) !== String(getPlatformBotId()) });
     reply = conversationPolicy.stripRepeatedHelpOffer(reply, conversation.messages.some((m) => m.role === 'assistant'));
 
     // Copilot mode fork: persist draft for human approval and NEVER auto-send
