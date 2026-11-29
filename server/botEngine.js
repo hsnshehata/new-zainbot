@@ -665,7 +665,9 @@ function enforceTruthfulOrderReply(reply, extractionResult, bookingResult = null
   // durable order activity this turn cannot be verified, so assertion-shaped
   // sentences are removed and, if any were present, the deterministic
   // default truth replaces them. Ordinary no-order conversation is untouched.
-  const parts = reply.match(/[^.!؟?\n]+[.!؟?\n]*/g) || [];
+  // A dot between ASCII letters/digits (morph-tv.com, a@b.com, 1.5) is not a
+  // sentence end: splitting there cut addresses in half and left "com ...".
+  const parts = reply.match(/(?:[^.!؟?\n]|\.(?=[A-Za-z0-9]))+[.!؟?\n]*/g) || [];
   const kept = parts.filter((s) => {
     const body = s.trim();
     if (!body) return false;
