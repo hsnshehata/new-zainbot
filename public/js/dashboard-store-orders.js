@@ -77,7 +77,7 @@
       });
     }
     function load() {
-      return request(base, {}, { operation: 'read' }).then(function (r) {
+      return request(base + '?limit=30', {}, { operation: 'read' }).then(function (r) {
         var arr = Array.isArray(r) ? r : ((r && r.orders) || []);
         state.list = arr.slice(0, 30); state.status = 'ok'; render();
       }).catch(function () { state.status = 'error'; render(); });

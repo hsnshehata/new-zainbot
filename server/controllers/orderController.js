@@ -508,7 +508,18 @@ exports.getOrders = async (req, res) => {
       return res.status(404).json({ message: 'المتجر غير موجود' });
     }
 
-    const orders = await Order.find({ storeId }).sort({ createdAt: -1 });
+    // Optional paging (?limit=&skip=). Without params the newest 500 are
+    // returned (same array shape as before) so a huge store cannot blow up
+    // a single response. X-Total-Count carries the full count.
+    const parsedLimit = parseInt(req.query?.limit, 10);
+    const parsedSkip = parseInt(req.query?.skip, 10);
+    const limit = Number.isInteger(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 500) : 500;
+    const skip = Number.isInteger(parsedSkip) && parsedSkip > 0 ? parsedSkip : 0;
+    const [orders, totalCount] = await Promise.all([
+      Order.find({ storeId }).sort({ createdAt: -1 }).skip(skip).limit(limit),
+      Order.countDocuments ? Order.countDocuments({ storeId }) : Promise.resolve(undefined),
+    ]);
+    if (totalCount !== undefined && typeof res.set === 'function') res.set('X-Total-Count', String(totalCount));
     logger.info('orders_fetch_success', { storeId, count: orders.length });
     // orders الآن تحتوي على حقل history
     res.status(200).json(orders);
