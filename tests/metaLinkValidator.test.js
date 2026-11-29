@@ -361,3 +361,42 @@ describe('link-social token exchange fallback', () => {
     assert.equal(r.statusCode, 502);
   });
 });
+
+describe('link-social derives the page token from a user token', () => {
+  function findHandler(router) {
+    const layer = router.stack.find((entry) => entry.route && entry.route.path === '/:id/link-social');
+    return layer.route.stack[layer.route.stack.length - 1].handle;
+  }
+  async function run({ convert, derived }) {
+    const Bot = require('../server/models/Bot');
+    const orig = Bot.findByIdAndUpdate;
+    let saved; let validatedWith; let subscribedWith;
+    Bot.findByIdAndUpdate = async (id, upd) => { saved = upd.$set; return { _id: id }; };
+    botsRouter._setTokenConverterForTests(async () => 'long-user-token');
+    botsRouter._setPageTokenDeriverForTests(async (tok, pid) => { assert.equal(pid, '111'); return derived; });
+    botsRouter._setMetaLinkValidatorForTests({
+      validateFacebook: async ({ accessToken }) => { validatedWith = accessToken; return { ok: true }; },
+      validateInstagram: async () => ({ ok: true }),
+    });
+    botsRouter._setFacebookWebhookSubscriberForTests(async ({ accessToken }) => { subscribedWith = accessToken; });
+    const r = { statusCode: 200, status(v) { this.statusCode = v; return this; }, json(v) { this.body = v; return this; } };
+    const req = { params: { id: '507f1f77bcf86cd799439011' }, body: { facebookApiKey: 'user-token', facebookPageId: '111', convertToLongLived: convert }, requestId: 'r', auth: { actorUserId: 'u' }, bot: {} };
+    try { await findHandler(botsRouter)(req, r, () => {}); } finally {
+      Bot.findByIdAndUpdate = orig;
+      botsRouter._setTokenConverterForTests(); botsRouter._setPageTokenDeriverForTests();
+      botsRouter._setMetaLinkValidatorForTests(); botsRouter._setFacebookWebhookSubscriberForTests();
+    }
+    return { r, saved, validatedWith, subscribedWith };
+  }
+  test('user token + convert: exchanged, then the matching page token is stored, validated and subscribed', async () => {
+    const o = await run({ convert: true, derived: 'page-token' });
+    assert.equal(o.r.statusCode, 200);
+    assert.equal(o.saved.facebookApiKey, 'page-token');
+    assert.equal(o.validatedWith, 'page-token');
+    assert.equal(o.subscribedWith, 'page-token');
+  });
+  test('token that is not a user token (no page match) is stored as sent/converted', async () => {
+    const o = await run({ convert: false, derived: null });
+    assert.equal(o.saved.facebookApiKey, 'user-token');
+  });
+});

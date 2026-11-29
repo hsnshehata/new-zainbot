@@ -220,6 +220,34 @@ const defaultConvertToLongLivedToken = async (shortLivedToken) => {
   }
 };
 
+// If the pasted token is a USER token, find the Page in /me/accounts and return that Page's own access token.
+// A Page token derived from a long-lived user token does not expire. Returns null when the token is not a user
+// token (e.g. it is already a Page token) or the page is not among the user's pages.
+async function defaultDerivePageToken(userToken, pageId) {
+  const configuredVersion = process.env.META_GRAPH_API_VERSION?.trim();
+  const graphVersion = /^v\d+\.\d+$/.test(configuredVersion || '') ? configuredVersion : 'v24.0';
+  let url = `https://graph.facebook.com/${graphVersion}/me/accounts`;
+  let params = { fields: 'id,name,access_token', limit: 100, access_token: userToken };
+  for (let i = 0; i < 5 && url; i += 1) {
+    let response;
+    try {
+      response = await axios.get(url, { params, timeout: 10_000 });
+    } catch (err) {
+      const ge = err.response?.data?.error || {};
+      logger.info('social_link_me_accounts_unavailable', { status: err.response?.status, graphCode: ge.code, graphSubcode: ge.error_subcode });
+      return null;
+    }
+    const pages = Array.isArray(response.data?.data) ? response.data.data : [];
+    const match = pages.find((p) => String(p.id) === String(pageId));
+    if (match) return match.access_token || null;
+    url = response.data?.paging?.next || null;
+    params = undefined; // the paging URL already carries its own query
+  }
+  return null;
+}
+let derivePageToken = defaultDerivePageToken;
+function _setPageTokenDeriverForTests(fn) { derivePageToken = fn || defaultDerivePageToken; }
+
 let convertToLongLivedToken = defaultConvertToLongLivedToken;
 function _setTokenConverterForTests(fn) {
   convertToLongLivedToken = fn || defaultConvertToLongLivedToken;
@@ -313,6 +341,17 @@ router.post('/:id/link-social', authenticate, validateBody(linkSocialSchema), as
             });
           }
         }
+      }
+      // A user token was pasted: store the Page's own access token instead (works for Messenger sends and,
+      // after the long-lived exchange above, does not expire).
+      try {
+        const derived = await derivePageToken(finalFacebookApiKey, facebookPageId);
+        if (derived) {
+          logger.info('social_link_page_token_derived', { botId, viaLongLivedExchange: Boolean(convertToLongLived) });
+          finalFacebookApiKey = derived;
+        }
+      } catch (deriveErr) {
+        logger.warn('social_link_page_token_derive_failed', { botId, err: deriveErr.message });
       }
       // التحقق من التوكن ومعرف الصفحة عبر Graph API قبل الحفظ
       const facebookValidation = await metaLinkValidator.validateFacebook({
@@ -460,5 +499,6 @@ router.delete('/:id', authenticate, botsController.deleteBot);
 
 module.exports = router;
 module.exports._setMetaLinkValidatorForTests = _setMetaLinkValidatorForTests;
+module.exports._setPageTokenDeriverForTests = _setPageTokenDeriverForTests;
 module.exports._setTokenConverterForTests = _setTokenConverterForTests;
 module.exports._setFacebookWebhookSubscriberForTests = _setFacebookWebhookSubscriberForTests;
