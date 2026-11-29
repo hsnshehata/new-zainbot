@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>حذف البيانات | ZainBot</title>
+<style>body{font-family:system-ui,Tahoma,sans-serif;max-width:680px;margin:40px auto;padding:0 16px;line-height:1.8;color:#111}h1{font-size:24px}code{background:#eee;padding:2px 6px;border-radius:4px}</style></head>
+<body>
+<h1>طلب حذف البيانات / Data deletion</h1>
+<p id="status" style="font-weight:700"></p>
+<p>لو سجلت الدخول أو تواصلت مع ZainBot عن طريق فيسبوك أو إنستجرام وعايز بياناتك تتحذف، تقدر تحذف حسابك من لوحة التحكم (الإعدادات)، أو تتواصل معانا على صفحة ZainBot على فيسبوك وهنحذف بياناتك.</p>
+<p>When you remove ZainBot from your Facebook or Instagram settings, Meta sends us a deletion request and we delete the conversation data we hold for that user id. You can also delete your account from the dashboard settings, or contact us through the ZainBot Facebook page.</p>
+<script>
+(function(){var c=new URLSearchParams(location.search).get('code');var el=document.getElementById('status');if(!c)return;
+fetch('/api/meta/data-deletion/status?code='+encodeURIComponent(c)).then(function(r){return r.json()}).then(function(j){
+el.textContent=j.status==='completed'?'تم تنفيذ طلب الحذف (Completed). رقم التأكيد: '+c:j.status==='received'?'تم استلام طلبك وجاري التنفيذ (Received). رقم التأكيد: '+c:'رقم التأكيد غير موجود.';}).catch(function(){});})();
+</script></body></html>
