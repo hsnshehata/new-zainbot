@@ -238,7 +238,7 @@ async function fetchSafeMedia(rawUrl, channel = 'web', extraHeaders = {}, opts =
       validateStatus: (status) => status >= 200 && status < 400,
       headers: {
         ...extraHeaders,
-        ...getMediaAuthHeader(channel, currentUrl),
+        ...(opts.skipAuth ? {} : getMediaAuthHeader(channel, currentUrl)),
       },
       ...(url.protocol === 'http:' ? { httpAgent: agent } : { httpsAgent: agent }),
     };
@@ -264,12 +264,18 @@ async function fetchSafeMedia(rawUrl, channel = 'web', extraHeaders = {}, opts =
 async function fetchImageAsBase64(imageUrl, channel = 'web', opts = {}) {
   try {
     if (isDataUrl(imageUrl)) return imageUrl;
-    const response = await fetchSafeMedia(
-      imageUrl,
-      channel,
-      { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
-      opts
-    );
+    const imageHeaders = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' };
+    let response;
+    try {
+      response = await fetchSafeMedia(imageUrl, channel, imageHeaders, opts);
+    } catch (firstErr) {
+      // Messenger/Instagram attachment URLs are already signed; a platform bearer
+      // token sent to the CDN can be rejected. Retry once without it. SSRF
+      // blocks are not retried.
+      if (firstErr?.code === 'MEDIA_URL_BLOCKED' || opts.skipAuth || Object.keys(getMediaAuthHeader(channel, imageUrl)).length === 0) throw firstErr;
+      logger.warn('image_download_retry_without_auth', { err: describeCaughtError(firstErr) });
+      response = await fetchSafeMedia(imageUrl, channel, imageHeaders, { ...opts, skipAuth: true });
+    }
 
     const imageBuffer = Buffer.from(response.data);
     const base64Image = imageBuffer.toString('base64');
@@ -342,6 +348,10 @@ async function transcribeAudio(audioUrl, channel = 'web', opts = {}) {
     throw new Error('عذرًا، لم أتمكن من تحليل الصوت. ممكن تبعتلي نص بدل الصوت؟');
   }
 }
+
+// Model-facing notes for attachment-only messages (never stored in the conversation).
+const IMAGE_ONLY_NOTE = '[العميل أرسل صورة بدون نص. أكد استلامها باختصار، وبناءً على محتوى الصورة وتعليمات النشاط اسأل عن المطلوب أو التفاصيل الناقصة (مثلاً لو إيصال دفع: الخطة والرقم المرجعي). لا تتجاهل الصورة.]';
+const IMAGE_UNSEEN_NOTE = '[العميل أرسل صورة لكن لم أتمكن من فتحها. أكد أن الصورة وصلت، واطلب منه باختصار يكتب المشكلة أو الطلب، وحسب تعليمات النشاط اسأل عن التفاصيل المطلوبة (مثلاً لو إيصال دفع: الخطة والرقم المرجعي). لا تصف محتوى الصورة.]';
 
 const isDataUrl = (str) => typeof str === 'string' && str.startsWith('data:');
 
@@ -1710,10 +1720,15 @@ async function processMessage(botId, userId, message, isImage = false, isVoice =
     // لا هوكات - الذكاء الاصطناعي يتولى كل الردود
     // حتى استعلامات الحالة والتعديل ستمر عبر AI مع معلومات الطلب في system prompt
 
+    // Image we cannot see (no URL, download or vision failure): do not go silent or
+    // send a dead-end error. Answer as text: acknowledge, ask what they need.
+    let imageFallback = false;
     if (isImage) {
+      imageAnalysis: {
         if (!mediaUrl) {
           logger.error('❌ Missing mediaUrl for image');
-          return isCopilotMode ? null : 'عذرًا، لم أتمكن من تحليل الصورة بسبب رابط غير صالح.';
+          imageFallback = true;
+          break imageAnalysis;
         }
 
         let imageDataUrl;
@@ -1731,7 +1746,8 @@ async function processMessage(botId, userId, message, isImage = false, isVoice =
           }
         } else {
           logger.error('image_media_url_invalid', { hasMediaUrl: Boolean(mediaUrl) });
-          return isCopilotMode ? null : 'عذرًا، رابط الصورة غير مدعوم. أرسل صورة جديدة من فضلك.';
+          imageFallback = true;
+          break imageAnalysis;
         }
 
         try {
@@ -1744,7 +1760,7 @@ async function processMessage(botId, userId, message, isImage = false, isVoice =
                 {
                   role: 'user',
                   content: [
-                    { type: 'text', text: userMessageContent || 'أوصف محتوى الصورة باختصار' },
+                    { type: 'text', text: (userMessageContent && userMessageContent !== '[صورة]') ? userMessageContent : IMAGE_ONLY_NOTE },
                     { type: 'image_url', image_url: { url: imageDataUrl } },
                   ],
                 },
@@ -1760,17 +1776,16 @@ async function processMessage(botId, userId, message, isImage = false, isVoice =
           logger.info('🖼️ Image processed', { replyLength: (reply || '').length });
         } catch (err) {
           logger.error('image_analysis_error', { err: describeCaughtError(err) });
-          // Quota is reserved before generation (checkPlanLimitsAndIncrement above);
-          // refund the reservation once when the billable completion itself fails.
-          if (bot && !isAssistantBotId) await settleMessageQuota({ userId: bot.userId });
-          return isCopilotMode ? null : 'عذرًا، لم أتمكن من تحليل الصورة. حاول مرة أخرى أو أرسل صورة أخرى.';
+          imageFallback = true;
         }
-      } else {
+      }
+    }
+    if (!isImage || imageFallback) {
         try {
           const messages = [
             { role: 'system', content: systemPrompt },
             ...context,
-            { role: 'user', content: userMessageContent },
+            { role: 'user', content: imageFallback ? IMAGE_UNSEEN_NOTE : userMessageContent },
           ];
           logger.info('📤 Sending to OpenAI for processing', { messageLength: (userMessageContent || '').length });
           // Platform default model (admin-editable in Platform Settings); a
