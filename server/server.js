@@ -404,6 +404,7 @@ app.get('/.well-known/assetlinks.json', (req, res) => {
 
 // Routes
 app.use('/api/webhook', webhookLimiter, webhookRoutes);
+app.use('/api/meta', webhookLimiter, require('./routes/dataDeletion'));
 app.use('/api/bots', facebookRoutes);
 app.use('/api/bots', botsRoutes);
 app.use('/api/auth', authRoutes);
