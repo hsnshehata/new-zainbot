@@ -4,6 +4,7 @@ const Bot = require('../models/Bot');
 const axios = require('axios');
 const { processMessage } = require('../botEngine');
 const logger = require('../logger');
+const { buildReactionReply, persistSentReply } = require('../utils/reactionReply');
 const { describeGraphFailure, describeCaughtError } = require('../services/metaSendErrors');
 
 // دالة لجلب اسم المستخدم من إنستجرام
@@ -247,8 +248,15 @@ const handleMessage = async (req, res) => {
 
           if (event.reaction && bot.instagramMessageReactionsEnabled) {
             logger.info('ig_reaction', { userId: prefixedSenderId, reaction: event.reaction.reaction });
-            const responseText = `شكرًا على تفاعلك (${event.reaction.reaction})!`;
-            await sendMessage(senderId, responseText, decryptChannelToken(bot.instagramApiKey));
+            const responseText = buildReactionReply(event.reaction);
+            if (responseText) {
+              await sendMessage(senderId, responseText, decryptChannelToken(bot.instagramApiKey));
+              try {
+                await persistSentReply(conversation, responseText);
+              } catch (persistErr) {
+                logger.warn('reaction_reply_persist_failed', { botId: bot._id, err: persistErr.message });
+              }
+            }
             continue;
           } else if (event.reaction && !bot.instagramMessageReactionsEnabled) {
             logger.warn('ig_reaction_disabled', { botId: bot._id });

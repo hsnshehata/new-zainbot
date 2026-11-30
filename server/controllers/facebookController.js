@@ -4,6 +4,7 @@ const Bot = require('../models/Bot');
 const Conversation = require('../models/Conversation');
 const { processMessage, processFeedback } = require('../botEngine');
 const logger = require('../logger');
+const { buildReactionReply, persistSentReply } = require('../utils/reactionReply');
 const { describeGraphFailure, describeCaughtError } = require('../services/metaSendErrors');
 
 const handleMessage = async (req, res) => {
@@ -160,8 +161,15 @@ const handleMessage = async (req, res) => {
 
           if (webhookEvent.reaction && bot.messageReactionsEnabled) {
             logger.info('fb_reaction', { userId: prefixedSenderId, reaction: webhookEvent.reaction.reaction });
-            const responseText = `شكرًا على تفاعلك (${webhookEvent.reaction.reaction})!`;
-            await sendMessage(senderPsid, responseText, decryptChannelToken(bot.facebookApiKey));
+            const responseText = buildReactionReply(webhookEvent.reaction);
+            if (responseText) {
+              await sendMessage(senderPsid, responseText, decryptChannelToken(bot.facebookApiKey));
+              try {
+                await persistSentReply(conversation, responseText);
+              } catch (persistErr) {
+                logger.warn('reaction_reply_persist_failed', { botId: bot._id, err: persistErr.message });
+              }
+            }
             continue;
           } else if (webhookEvent.reaction && !bot.messageReactionsEnabled) {
             logger.warn('fb_reaction_disabled', { botId: bot._id });
