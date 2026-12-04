@@ -141,6 +141,9 @@ const botSchema = new mongoose.Schema({
   // تواريخ الربط
   lastFacebookTokenRefresh: { type: Date }, // أضفنا الحقل هنا
   lastInstagramTokenRefresh: { type: Date },
+  // Fingerprint (sha256) of an Instagram token the provider rejected. The nightly refresh skips a bot
+  // while its token still has this fingerprint; relinking replaces the token and so re-enables it.
+  instagramRefreshBlockedHash: { type: String, default: null },
   // إضافة حقل لربط المتجر (جديد)
   storeId: { type: mongoose.Schema.Types.ObjectId, ref: 'Store' },
   // تكامل تيليجرام لكل بوت على حدة

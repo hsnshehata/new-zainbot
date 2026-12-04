@@ -36,9 +36,11 @@ const { checkPlanLimitsAndIncrement, settleMessageQuota } = require('./services/
 const { dispatchWebhook } = require('./services/webhookDispatcher');
 const { dispatchMultiChannelNotification } = require('./services/notificationDispatcher');
 const { describeCaughtError } = require('./services/metaSendErrors');
+const { redactSensitive } = require('./utils/logSanitize');
 const { transcribeAudioBuffer } = require('./services/voiceTranscription');
 const { buildProductContext, buildStorefrontUrl, effectiveProductPrice, normalize: normalizeCatalogText, tokens: catalogTokens } = require('./services/productContext');
 const conversationPolicy = require('./services/conversationPolicy');
+const { QUOTA_CUSTOMER_REPLY, recordQuotaBlocked } = require('./services/quotaBlock');
 const { getPlatformBotId } = require('./services/platformBotId');
 
 // معرف المساعد الداخلي لتخطي هوكات الطلبات
@@ -1292,6 +1294,21 @@ async function autoClassifyConversation({ bot, conversation, userMessageContent 
   }
 }
 
+// process_message_error used to log only the error class, which made real failures impossible to
+// diagnose. For errors that did not come from an HTTP client/provider response, also log a short
+// redacted message and the top stack frames (file:line only). Provider errors keep the fixed
+// metadata-only shape from describeCaughtError.
+function describeInternalError(err) {
+  const base = describeCaughtError(err);
+  if (!err || typeof err !== 'object' || err.isAxiosError || err.response) return base;
+  const out = { ...base };
+  if (typeof err.message === 'string') out.message = redactSensitive(err.message.slice(0, 300));
+  if (typeof err.stack === 'string') {
+    out.stack = err.stack.split('\n').slice(1, 6).map((l) => l.trim().replace(/^at\s+/, '').replace(/^.*\((.*)\)$/, '$1')).join(' | ').slice(0, 500);
+  }
+  return out;
+}
+
 async function processMessage(botId, userId, message, isImage = false, isVoice = false, messageId = null, channel = 'web', mediaUrl = null) {
   let isCopilotMode = false;
   try {
@@ -1484,7 +1501,16 @@ async function processMessage(botId, userId, message, isImage = false, isVoice =
           if (isCopilotMode) {
             copilotFailClosed = true;
           } else {
-            return limitResult.message;
+            // The plan-limit text is written for the merchant. Customers get one neutral line,
+            // their message is kept, and the merchant is told once a day.
+            await recordQuotaBlocked({
+              bot,
+              conversation,
+              content: message || (isImage ? (mediaUrl && !isDataUrl(mediaUrl) ? mediaUrl : '[صورة]') : (isVoice ? placeholderForMedia(false, true) : '')),
+              messageId,
+              reason: limitResult.reason,
+            });
+            return QUOTA_CUSTOMER_REPLY;
           }
         } else {
           useBackup = limitResult.useBackup;
@@ -1900,7 +1926,7 @@ async function processMessage(botId, userId, message, isImage = false, isVoice =
 
     return reply;
   } catch (err) {
-    logger.error('process_message_error', { err: describeCaughtError(err) });
+    logger.error('process_message_error', { err: describeInternalError(err) });
     return isCopilotMode ? null : 'عذرًا، حدث خطأ أثناء معالجة طلبك. حاول مرة أخرى.';
   }
 }

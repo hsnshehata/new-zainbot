@@ -38,7 +38,12 @@ module.exports = (err, req, res, next) => { // eslint-disable-line no-unused-var
     traceId,
   };
 
-  logger.error('unhandled_error', {
+  // Expected client errors (scanner 404s such as /.env or wp-login.php, bad input) are not server
+  // faults: keep them out of the error level so real failures stay visible.
+  if (statusCode >= 400 && statusCode < 500) {
+    const level = statusCode === 404 ? 'info' : 'warn';
+    logger[level]('http_client_error', { traceId, code, statusCode, path: req && req.originalUrl ? String(req.originalUrl).split('?')[0].slice(0, 200) : undefined, method: req && req.method });
+  } else logger.error('unhandled_error', {
     traceId,
     code,
     statusCode,

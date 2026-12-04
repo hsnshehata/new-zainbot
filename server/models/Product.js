@@ -65,6 +65,9 @@ const productSchema = new mongoose.Schema({
     }, { _id: false }),
     default: undefined,
   },
+  // Stock level at which the merchant was last sent a low-stock alert. The nightly job alerts a
+  // product once and stays quiet until its stock changes.
+  lowStockAlertedStock: { type: Number, default: null },
   lowStockThreshold: {
     type: Number,
     min: [0, 'عتبة المخزون المنخفض يجب أن تكون أكبر من أو يساوي 0'],

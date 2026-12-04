@@ -9,6 +9,7 @@ const Conversation = require('./models/Conversation');
 const ChatOrder = require('./models/ChatOrder');
 const Booking = require('./models/Booking');
 const axios = require('axios');
+const crypto = require('crypto');
 const logger = require('./logger');
 const { redactSensitive } = require('./utils/logSanitize');
 const { dispatchMultiChannelNotification } = require('./services/notificationDispatcher');
@@ -121,6 +122,16 @@ const refreshInstagramTokens = () => {
         instagramApiKey: { $ne: null },
         instagramPageId: { $ne: null }
       });
+      const tokenFingerprint = (token) => crypto.createHash('sha256').update(String(token || '')).digest('hex');
+      // After a hard failure the token is marked dead: no nightly retry until the merchant relinks
+      // (a new token changes the fingerprint). The one-time notice is kept.
+      const markInstagramTokenDead = async (bot) => {
+        try {
+          await Bot.updateOne({ _id: bot._id }, { $set: { instagramRefreshBlockedHash: tokenFingerprint(bot.instagramApiKey) } }, { timestamps: false });
+        } catch (markErr) {
+          logger.warn('instagram_token_dead_mark_failed', { botId: bot._id });
+        }
+      };
 
       if (botsWithInstagram.length === 0) {
         logger.info('✅ No bots found with Instagram tokens to refresh.');
@@ -134,6 +145,10 @@ const refreshInstagramTokens = () => {
 
       for (const bot of botsWithInstagram) {
         try {
+          if (bot.instagramRefreshBlockedHash && bot.instagramRefreshBlockedHash === tokenFingerprint(bot.instagramApiKey)) {
+            logger.info('instagram_token_refresh_skipped_dead_token', { botId: bot._id });
+            continue;
+          }
           const lastRefresh = bot.lastInstagramTokenRefresh ? new Date(bot.lastInstagramTokenRefresh) : null;
           const shouldRefresh = !lastRefresh || (currentDate - lastRefresh) >= fiftyDaysInMs;
 
@@ -170,6 +185,7 @@ const refreshInstagramTokens = () => {
               isRead: false
             });
             await notification.save();
+            await markInstagramTokenDead(bot);
             logger.info('✅ Notification sent for failed Instagram token refresh', { userId: bot.userId, botId: bot._id });
             continue;
           }
@@ -193,6 +209,7 @@ const refreshInstagramTokens = () => {
             isRead: false
           });
           await notification.save();
+          await markInstagramTokenDead(bot);
           logger.info('✅ Notification sent for failed Instagram token refresh', { userId: bot.userId, botId: bot._id });
         }
       }
@@ -324,6 +341,15 @@ const checkLowStock = () => {
       logger.info('🔄 Found products with low stock', { count: lowStockProducts.length });
 
       for (const product of lowStockProducts) {
+        // Alert once per stock level: skip when this exact level was already alerted. The claim is an
+        // atomic conditional update, so overlapping runs cannot double-send.
+        const claim = await Product.updateOne(
+          { _id: product._id, stock: product.stock, lowStockAlertedStock: { $ne: product.stock } },
+          { $set: { lowStockAlertedStock: product.stock } },
+          { timestamps: false }
+        );
+        if (!claim || !(claim.modifiedCount > 0)) continue;
+
         const store = await Store.findById(product.storeId);
         if (!store?.userId) {
           logger.warn('⚠️ Store not found for product', { storeId: product.storeId, productId: product._id });

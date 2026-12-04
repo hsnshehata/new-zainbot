@@ -182,7 +182,7 @@ function createBillingLimitsService({ userModel = User, loggerInstance = logger,
       if (outcome.reason === 'daily_limit') message = FREE_DAILY_MESSAGE;
       else if (tier === 'free') message = FREE_MONTHLY_MESSAGE;
       else message = growthMonthlyMessage(capsForTier(tier).monthly);
-      return { allowed: false, message };
+      return { allowed: false, message, reason: outcome.reason };
     } catch (err) {
       loggerInstance.error('❌ Error checking billing limits:', { err });
       return ALLOWED; // fallback allow on error
