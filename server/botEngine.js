@@ -631,6 +631,8 @@ function buildBookingStateNote(result) {
 }
 
 // استشهاد برقم طلب: صادق فقط عند وجود طلب محفوظ فعليًا؛ وإلا فهو مختلق.
+const ORDER_WORD = /(طلب|الطلب|طلبك|اوردر|أوردر|order|حجز)/i;
+const TECH_SUPPORT_CONTEXT = /(تثبيت|تطبيق|ربط|اتصال|تلفزيون|تليفزيون|شاشة|فلاشة|سامسونج|Samsung|Tizen|Developer|DUID|WGT|IPK|LG|Android|برنامج|تحديث|كود\s*التفعيل)/i;
 const ORDER_ID_CITATION = /رقم\s*(الطلب|الاوردر|الأوردر)\s*[:：]/;
 
 // قيد حتمي بعد التوليد: عند وجود نتيجة طلب (أي outcome) يُستبدل الرد كله
@@ -673,7 +675,12 @@ function enforceTruthfulOrderReply(reply, extractionResult, bookingResult = null
   const kept = parts.filter((s) => {
     const body = s.trim();
     if (!body) return false;
-    if (ORDER_STATUS_ASSERTION.test(body)) return false;
+    if (ORDER_STATUS_ASSERTION.test(body)) {
+      // A support/technical sentence ("تم تثبيت التطبيق", "اتسجل الدخول") is not an order claim:
+      // without any order word it stays, and no order boilerplate is attached to it.
+      if (TECH_SUPPORT_CONTEXT.test(body) && !ORDER_WORD.test(body)) return true;
+      return false;
+    }
     if (ORDER_ID_CITATION.test(body)) return false;
     return true;
   });
@@ -689,6 +696,9 @@ function enforceTruthfulOrderReply(reply, extractionResult, bookingResult = null
   // it: keep the unaffected sentences and add no order boilerplate.
   if (opts.storeless) return keptText || STORELESS_NEUTRAL_REPLY;
   const bookingTalk = opts.bookingTalk || bookingOutcome === 'missing_date';
+  // Never tack the order default onto a reply that ends with a question we just asked the customer:
+  // they need to answer that question, not read an order prompt.
+  if (keptText && /[؟?]\s*$/.test(keptText)) return keptText;
   const truthful = bookingTalk ? bookingTruthSentence(bookingResult) : customerTruthSentence(extractionResult);
   return keptText ? `${keptText}\n${truthful}` : truthful;
 }
