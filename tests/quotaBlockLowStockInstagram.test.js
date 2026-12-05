@@ -78,6 +78,34 @@ test('low stock job alerts a product once until its stock changes', async () => 
   assert.equal(await Notification.countDocuments({ user: userId }), afterChange);
 });
 
+test('low stock: many products give one capped summary per user, one product keeps the normal message', async () => {
+  const bigUser = new mongoose.Types.ObjectId();
+  const smallUser = new mongoose.Types.ObjectId();
+  const bigStore = await Store.create({ userId: bigUser, storeName: 'متجر كبير', storeLink: `big-${Date.now()}`, botId: new mongoose.Types.ObjectId() });
+  const smallStore = await Store.create({ userId: smallUser, storeName: 'متجر صغير', storeLink: `small-${Date.now()}`, botId: new mongoose.Types.ObjectId() });
+  for (let i = 0; i < 12; i += 1) {
+    await Product.create({ storeId: bigStore._id, productName: `صنف ${i}`, price: 10, stock: i % 11, isActive: true });
+  }
+  await Product.create({ storeId: smallStore._id, productName: 'منتج وحيد', price: 10, stock: 4, isActive: true });
+  cronJobs.checkLowStock();
+  const job = captured['0 0 * * *'].slice(-1)[0];
+  const run = async () => { await job(); await new Promise((r) => setTimeout(r, 400)); };
+  await run();
+  const mine = (u) => Notification.find({ user: u, title: /^انخفاض مخزون/ });
+  const big = await mine(bigUser);
+  assert.equal(big.length, 1, 'one summary for the whole run');
+  assert.match(big[0].title, /12/);
+  assert.equal((big[0].message.match(/•/g) || []).length, 5, 'listed names are capped');
+  assert.match(big[0].message, /و7 منتج آخر/);
+  const small = await mine(smallUser);
+  assert.equal(small.length, 1);
+  assert.match(small[0].title, /انخفاض مخزون منتج وحيد/);
+  assert.match(small[0].message, /متجر صغير/);
+  await run();
+  assert.equal((await mine(bigUser)).length, 1, 'dedupe unchanged');
+  assert.equal((await mine(smallUser)).length, 1);
+});
+
 test('rejected Instagram token is notified once and not retried until relinked', async () => {
   const userId = new mongoose.Types.ObjectId();
   const bot = await Bot.create({ name: 'igbot', userId, instagramApiKey: 'IGQ-test-token-1', instagramPageId: 'ig-1' });

@@ -12,6 +12,7 @@ const axios = require('axios');
 const crypto = require('crypto');
 const logger = require('./logger');
 const { redactSensitive } = require('./utils/logSanitize');
+const { buildLowStockMessage } = require('./services/lowStockDigest');
 const { dispatchMultiChannelNotification } = require('./services/notificationDispatcher');
 const { exchangeLongLivedToken, getFacebookAppCredentials, classifyGraphFailure } = require('./services/metaAppCredentials');
 const { decryptChannelToken } = require('./services/channelTokenCrypto');
@@ -340,6 +341,7 @@ const checkLowStock = () => {
 
       logger.info('🔄 Found products with low stock', { count: lowStockProducts.length });
 
+      const byUser = new Map();
       for (const product of lowStockProducts) {
         // Alert once per stock level: skip when this exact level was already alerted. The claim is an
         // atomic conditional update, so overlapping runs cannot double-send.
@@ -355,24 +357,25 @@ const checkLowStock = () => {
           logger.warn('⚠️ Store not found for product', { storeId: product.storeId, productId: product._id });
           continue;
         }
+        const key = String(store.userId);
+        if (!byUser.has(key)) byUser.set(key, { userId: store.userId, items: [] });
+        byUser.get(key).items.push({ product, store });
+      }
 
-        const notification = new Notification({
-          user: store.userId,
-          title: `انخفاض مخزون ${product.productName}`,
-          message: `المنتج ${product.productName} في متجر ${store.storeName} وصل إلى المخزون المنخفض (${product.stock} وحدة). يرجى إعادة تعبئة المخزون.`,
-          isRead: false
-        });
-        await notification.save();
-
+      // One message per user per run: a normal message for a single product, a short summary for several.
+      for (const { userId, items } of byUser.values()) {
+        const built = buildLowStockMessage(items);
+        if (!built) continue;
+        await new Notification({ user: userId, title: built.title, message: built.message, isRead: false }).save();
         dispatchMultiChannelNotification({
-          userId: store.userId,
+          userId,
           event: 'low_stock',
-          data: {
-            message: `المنتج ${product.productName} في متجر ${store.storeName} قارب على النفاد (المتبقي: ${product.stock} فقط). يرجى تزويد المخزون.`
-          }
+          data: { message: built.dispatchText }
         }).catch((e) => logger.warn('low_stock_dispatch_failed', { err: e.message }));
-
-        logger.info('✅ Notification sent for low stock', { userId: store.userId, productId: product._id });
+        for (const { product } of items) {
+          logger.info('✅ Notification sent for low stock', { userId, productId: product._id });
+        }
+        logger.info('low_stock_digest_sent', { userId, products: items.length, summary: items.length > 1 });
       }
 
       logger.info('⏰ Low stock check completed successfully.');
