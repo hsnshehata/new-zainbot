@@ -323,16 +323,24 @@ const refreshFacebookTokens = () => {
   });
 };
 
+// العتبة الفعلية للمنتج: اللي التاجر ظابطها من الداشبورد، ولو مش موجودة بنرجع للـ10 القديمة.
+const DEFAULT_LOW_STOCK_THRESHOLD = 10;
+const effectiveLowStockThreshold = (product) => {
+  const raw = product && product.lowStockThreshold;
+  if (raw === null || raw === undefined || raw === '') return DEFAULT_LOW_STOCK_THRESHOLD;
+  const threshold = Number(raw);
+  return Number.isFinite(threshold) && threshold >= 0 ? threshold : DEFAULT_LOW_STOCK_THRESHOLD;
+};
+
 // وظيفة دورية للتحقق من المخزون المنخفض
 const checkLowStock = () => {
   return cron.schedule('0 0 * * *', async () => {
     try {
       logger.info('⏰ Starting low stock check...');
 
-      const lowStockProducts = await Product.find({
-        stock: { $lte: 10 },
-        isActive: true
-      });
+      const activeProducts = await Product.find({ isActive: true })
+        .select('stock lowStockThreshold lowStockAlertedStock storeId productName');
+      const lowStockProducts = activeProducts.filter((product) => Number(product.stock) <= effectiveLowStockThreshold(product));
 
       if (lowStockProducts.length === 0) {
         logger.info('✅ No products found with low stock.');
@@ -343,6 +351,13 @@ const checkLowStock = () => {
 
       const byUser = new Map();
       for (const product of lowStockProducts) {
+        // Resolve the store first: a product whose store is missing must not burn its alert level.
+        const store = await Store.findById(product.storeId);
+        if (!store?.userId) {
+          logger.warn('⚠️ Store not found for product', { storeId: product.storeId, productId: product._id });
+          continue;
+        }
+
         // Alert once per stock level: skip when this exact level was already alerted. The claim is an
         // atomic conditional update, so overlapping runs cannot double-send.
         const claim = await Product.updateOne(
@@ -352,11 +367,6 @@ const checkLowStock = () => {
         );
         if (!claim || !(claim.modifiedCount > 0)) continue;
 
-        const store = await Store.findById(product.storeId);
-        if (!store?.userId) {
-          logger.warn('⚠️ Store not found for product', { storeId: product.storeId, productId: product._id });
-          continue;
-        }
         const key = String(store.userId);
         if (!byUser.has(key)) byUser.set(key, { userId: store.userId, items: [] });
         byUser.get(key).items.push({ product, store });
@@ -730,6 +740,7 @@ module.exports = {
   refreshInstagramTokens,
   refreshFacebookTokens,
   checkLowStock,
+  effectiveLowStockThreshold,
   recoverAbandonedSalesConversations,
   sendDailyPerformanceSummary,
   checkSubscriptionExpiringSoon,
