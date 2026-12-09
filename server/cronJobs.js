@@ -333,8 +333,9 @@ const effectiveLowStockThreshold = (product) => {
 };
 
 // وظيفة دورية للتحقق من المخزون المنخفض
-const checkLowStock = () => {
-  return cron.schedule('0 0 * * *', async () => {
+const runLowStockCheck = async ({ dryRun = false } = {}) => {
+  const report = [];
+  {
     try {
       logger.info('⏰ Starting low stock check...');
 
@@ -360,12 +361,18 @@ const checkLowStock = () => {
 
         // Alert once per stock level: skip when this exact level was already alerted. The claim is an
         // atomic conditional update, so overlapping runs cannot double-send.
-        const claim = await Product.updateOne(
-          { _id: product._id, stock: product.stock, lowStockAlertedStock: { $ne: product.stock } },
-          { $set: { lowStockAlertedStock: product.stock } },
-          { timestamps: false }
-        );
-        if (!claim || !(claim.modifiedCount > 0)) continue;
+        let claimable = false;
+        if (dryRun) {
+          claimable = product.lowStockAlertedStock !== product.stock;
+        } else {
+          const claim = await Product.updateOne(
+            { _id: product._id, stock: product.stock, lowStockAlertedStock: { $ne: product.stock } },
+            { $set: { lowStockAlertedStock: product.stock } },
+            { timestamps: false }
+          );
+          claimable = Boolean(claim && claim.modifiedCount > 0);
+        }
+        if (!claimable) continue;
 
         const key = String(store.userId);
         if (!byUser.has(key)) byUser.set(key, { userId: store.userId, items: [] });
@@ -376,6 +383,11 @@ const checkLowStock = () => {
       for (const { userId, items } of byUser.values()) {
         const built = buildLowStockMessage(items);
         if (!built) continue;
+        if (dryRun) {
+          report.push({ userId: String(userId), messages: 1, items: items.length, summary: items.length > 1, products: items.map(({ product }) => String(product._id)) });
+          logger.info('low_stock_dry_run_merchant', { userId, items: items.length, summary: items.length > 1 });
+          continue;
+        }
         await new Notification({ user: userId, title: built.title, message: built.message, isRead: false }).save();
         dispatchMultiChannelNotification({
           userId,
@@ -392,10 +404,10 @@ const checkLowStock = () => {
     } catch (err) {
       logger.error('❌ Error in low stock check', { err: err.message });
     }
-  }, {
-    timezone: 'Africa/Cairo'
-  });
+  }
+  return dryRun ? { dryRun: true, merchants: report.length, messages: report.length, report } : { dryRun: false, merchants: report.length };
 };
+const checkLowStock = () => cron.schedule('0 0 * * *', () => runLowStockCheck(), { timezone: 'Africa/Cairo' });
 
 // تشغيل استعادة المبيعات لبوت معين
 async function runBotSalesRecovery(botId) {
@@ -740,6 +752,7 @@ module.exports = {
   refreshInstagramTokens,
   refreshFacebookTokens,
   checkLowStock,
+  runLowStockCheck,
   effectiveLowStockThreshold,
   recoverAbandonedSalesConversations,
   sendDailyPerformanceSummary,
@@ -754,3 +767,4 @@ module.exports = {
   expireStaleCopilotDrafts,
   checkExpiredCopilotDrafts,
 };
+
