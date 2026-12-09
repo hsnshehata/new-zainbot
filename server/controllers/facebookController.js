@@ -6,6 +6,7 @@ const { processMessage, processFeedback } = require('../botEngine');
 const logger = require('../logger');
 const { buildReactionReply, persistSentReply } = require('../utils/reactionReply');
 const { describeGraphFailure, describeCaughtError } = require('../services/metaSendErrors');
+const { isGroupComment, isPermissionRefusal, recordUnreplyableComment } = require('../services/fbCommentGuard');
 
 const handleMessage = async (req, res) => {
   try {
@@ -311,6 +312,22 @@ const handleMessage = async (req, res) => {
               await conversation.save();
             }
 
+            // A comment inside a group cannot be answered with the page token; attempting
+            // it fails with 403 / Graph 200 and, before this guard, made Facebook redeliver
+            // the event and the bot repeat the write. Hand it to the merchant instead.
+            if (isGroupComment(commentEvent)) {
+              logger.info('fb_comment_group_skipped', { commentId });
+              await recordUnreplyableComment({
+                bot,
+                conversation,
+                content: message,
+                messageId: `comment_${commentId}`,
+                commentId,
+                reason: 'group_comment',
+              });
+              continue;
+            }
+
             const mode = bot.commentReplyMode || 'ai';
 
             if (mode === 'keyword') {
@@ -336,7 +353,7 @@ const handleMessage = async (req, res) => {
 
               if (reply) {
                 logger.info('fb_comment_keyword_reply', { commentId, reply });
-                await replyToComment(commentId, reply, decryptChannelToken(bot.facebookApiKey));
+                await replyToCommentSafely({ bot, conversation, commentId, responseText: reply, message });
               } else {
                 logger.info('fb_comment_no_keyword_match', { commentId });
               }
@@ -348,7 +365,7 @@ const handleMessage = async (req, res) => {
 
               // 1. Public Reply
               if (bot.privateReplyMessage) {
-                await replyToComment(commentId, bot.privateReplyMessage, decryptChannelToken(bot.facebookApiKey));
+                await replyToCommentSafely({ bot, conversation, commentId, responseText: bot.privateReplyMessage, message });
               }
 
               // 2. Private AI Reply
@@ -371,7 +388,7 @@ const handleMessage = async (req, res) => {
               logger.info('fb_comment_muted', { userId: prefixedCommenterId });
               continue;
             }
-            await replyToComment(commentId, responseText, decryptChannelToken(bot.facebookApiKey));
+            await replyToCommentSafely({ bot, conversation, commentId, responseText, message });
           } else {
             logger.warn('fb_comment_not_add', { change });
           }
@@ -431,6 +448,29 @@ const replyToComment = (commentId, responseText, facebookApiKey) => {
       reject(err);
     });
   });
+};
+
+// A permission refusal is a normal outcome, not a crash: the page cannot answer a
+// comment it does not own (a group comment is the usual case) and Facebook answers
+// 403 with Graph code 200. Rethrowing would turn the webhook into a 500, which makes
+// Facebook redeliver the event and the bot repeat the same failing write.
+const replyToCommentSafely = async ({ bot, conversation, commentId, responseText, message }) => {
+  try {
+    await replyToComment(commentId, responseText, decryptChannelToken(bot.facebookApiKey));
+    return true;
+  } catch (err) {
+    if (!isPermissionRefusal(err)) throw err;
+    logger.warn('fb_comment_reply_refused', { commentId });
+    await recordUnreplyableComment({
+      bot,
+      conversation,
+      content: message,
+      messageId: `comment_${commentId}`,
+      commentId,
+      reason: 'permission_denied',
+    });
+    return false;
+  }
 };
 
 const sendPrivateReply = (commentId, responseText, facebookApiKey) => {

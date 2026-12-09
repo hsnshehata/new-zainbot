@@ -8,6 +8,26 @@ const SAFE_TRANSPORT_CODES = new Set(['ECONNABORTED', 'ETIMEDOUT', 'ECONNRESET',
 
 const int = (v) => (Number.isInteger(v) ? v : undefined);
 
+// Fixed, log-safe labels for Graph failures. The provider's own message is never copied
+// (it can echo a token or a customer's text), so the label is derived from the integer
+// code and subcode instead: the base name says what kind of failure it is, and the
+// subcode keeps two failures of the same kind apart, so a missing read permission and
+// a refused write do not both read as "permission".
+const GRAPH_CODE_LABELS = new Map([
+  [4, 'rate_limit'],
+  [10, 'missing_permission'],
+  [100, 'invalid_parameter'],
+  [190, 'invalid_token'],
+  [200, 'permission_denied'],
+  [368, 'temporarily_blocked'],
+]);
+
+function graphLabel(code, subcode) {
+  if (code === undefined) return undefined;
+  const base = GRAPH_CODE_LABELS.get(code) || `graph_${code}`;
+  return subcode === undefined ? base : `${base}_sub${subcode}`;
+}
+
 function describeGraphFailure(source) {
   const err = source && typeof source === 'object' ? source : {};
   const body = (err.response && err.response.data) || err.data || null;
@@ -19,6 +39,8 @@ function describeGraphFailure(source) {
   if (code !== undefined) out.graphCode = code;
   const subcode = int(graph.error_subcode);
   if (subcode !== undefined) out.graphSubcode = subcode;
+  const label = graphLabel(code, subcode);
+  if (label !== undefined) out.graphLabel = label;
   if (typeof err.code === 'string' && SAFE_TRANSPORT_CODES.has(err.code)) out.code = err.code;
   return out;
 }
@@ -35,4 +57,4 @@ function describeCaughtError(err) {
   return { name, ...describeGraphFailure(err) };
 }
 
-module.exports = { describeGraphFailure, describeCaughtError };
+module.exports = { describeGraphFailure, describeCaughtError, graphLabel };

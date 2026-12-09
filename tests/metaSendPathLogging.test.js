@@ -51,11 +51,11 @@ const okErrBody = (status) => async () => ({ status, data: { error: { code: 100,
 (async () => {
   const { describeGraphFailure } = require(path.join(root, 'services', 'metaSendErrors'));
   // helper: fixed shape
-  assert.deepStrictEqual(describeGraphFailure(evil(400)), { status: 400, graphCode: 190, graphSubcode: 463, code: 'ERR_BAD_REQUEST' });
+  assert.deepStrictEqual(describeGraphFailure(evil(400)), { status: 400, graphCode: 190, graphSubcode: 463, code: 'ERR_BAD_REQUEST', graphLabel: 'invalid_token_sub463' });
   assert.deepStrictEqual(describeGraphFailure({ code: 'WEIRD-' + TOK }), {});
   assert.deepStrictEqual(describeGraphFailure({ response: { status: '400', data: { error: { code: '190', error_subcode: TOK } } } }), {});
   assert.deepStrictEqual(describeGraphFailure(null), {});
-  assert.deepStrictEqual(describeGraphFailure({ status: 400, data: { error: { code: 100 } } }), { status: 400, graphCode: 100 });
+  assert.deepStrictEqual(describeGraphFailure({ status: 400, data: { error: { code: 100 } } }), { status: 400, graphCode: 100, graphLabel: 'invalid_parameter' });
 
   // Facebook senders
   const fb = load('controllers/facebookController.js', ['sendMessage', 'replyToComment', 'sendPrivateReply']);
@@ -64,7 +64,7 @@ const okErrBody = (status) => async () => ({ status, data: { error: { code: 100,
     await assert.rejects(() => fn(...args));            // rejection behaviour is preserved
     assert.ok(logs.some((l) => l[0] === name), name);
     assert.ok(!dump().includes(TOK) && !dump().includes(CUST), name + ' leaked');
-    assert.deepStrictEqual(logs.find((l) => l[0] === name)[1], { status: 400, graphCode: 190, graphSubcode: 463, code: 'ERR_BAD_REQUEST' });
+    assert.deepStrictEqual(logs.find((l) => l[0] === name)[1], { status: 400, graphCode: 190, graphSubcode: 463, code: 'ERR_BAD_REQUEST', graphLabel: 'invalid_token_sub463' });
   }
   // request shape and version unchanged
   let seen; axiosImpl = async (m, url, body, cfg) => { seen = { url, cfg }; return { data: { ok: 1 } }; };

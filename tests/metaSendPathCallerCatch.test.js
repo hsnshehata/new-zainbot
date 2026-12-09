@@ -64,7 +64,7 @@ const mkConv = () => ({ messages: [], labels: [], saved: 0, username: 'x', async
   assert.strictEqual(res.code, 500, 'control flow: outer catch still answers 500');
   assert.ok(logs.some((l) => l[0] === 'fb_webhook_error_outer'));
   assert.ok(!dump().includes(TOK) && !dump().includes(CUST), 'FB outer catch leaked: ' + dump().slice(0, 300));
-  assert.deepStrictEqual(logs.find((l) => l[0] === 'fb_webhook_error_outer')[1], { name: 'Error', status: 400, graphCode: 100, code: 'ERR_BAD_REQUEST' });
+  assert.deepStrictEqual(logs.find((l) => l[0] === 'fb_webhook_error_outer')[1], { name: 'Error', status: 400, graphCode: 100, graphLabel: 'invalid_parameter', code: 'ERR_BAD_REQUEST' });
 
   // Facebook comment private mode -> sendPrivateReply rejects -> private reply catch, flow continues
   bot = { _id: 'b1', isActive: true, facebookPageId: 'P1', facebookApiKey: TOK, commentsRepliesEnabled: true, commentReplyMode: 'private' };
@@ -85,7 +85,7 @@ const mkConv = () => ({ messages: [], labels: [], saved: 0, username: 'x', async
     assert.strictEqual(res.code, 500);
     assert.ok(!dump().includes(TOK) && !dump().includes(CUST), 'non-HTTP error leaked: ' + dump().slice(0, 300));
     const meta = logs.find((l) => l[0] === 'fb_webhook_error_outer')[1];
-    assert.ok(['Error', 'TypeError'].includes(meta.name) && Object.keys(meta).every((k) => ['name', 'status', 'graphCode', 'graphSubcode', 'code'].includes(k)), JSON.stringify(meta));
+    assert.ok(['Error', 'TypeError'].includes(meta.name) && Object.keys(meta).every((k) => ['name', 'status', 'graphCode', 'graphSubcode', 'graphLabel', 'code'].includes(k)), JSON.stringify(meta));
   }
 
   // Instagram optin -> sendMessage rejects -> handleMessage outer catch
