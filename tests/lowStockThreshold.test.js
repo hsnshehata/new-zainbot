@@ -36,17 +36,23 @@ stub('../server/services/notificationDispatcher', {
 });
 stub('../server/models/Store', { findById: async (id) => stores[String(id)] || null });
 
-// Mirrors the real collection: only active products come back, and the claim is a conditional update
-// that only matches when the row's stock still equals the scanned stock and that level was not alerted.
+// Mirrors the real collection: only active products come back, and the alerted level is written only
+// for rows whose stock still equals the scanned stock and that are still unalerted at that level.
+function matchesMarkFilter(filter) {
+  const guards = filter.$or || [];
+  return products.filter((product) => {
+    const guardHit = guards.some((guard) => String(guard._id) === String(product._id) && product.stock === guard.stock);
+    return guardHit && product.lowStockAlertedStock !== product.stock;
+  });
+}
+
 stub('../server/models/Product', {
   find: () => ({ select: async () => products.filter((product) => product.isActive !== false) }),
-  updateOne: async (filter, update) => {
-    const product = products.find((candidate) => String(candidate._id) === String(filter._id));
-    if (!product) return { modifiedCount: 0 };
-    if (product.stock !== filter.stock) return { modifiedCount: 0 };
-    if (product.lowStockAlertedStock === filter.stock) return { modifiedCount: 0 };
-    product.lowStockAlertedStock = update.$set.lowStockAlertedStock;
-    return { modifiedCount: 1 };
+  countDocuments: async (filter) => matchesMarkFilter(filter).length,
+  updateMany: async (filter) => {
+    const matched = matchesMarkFilter(filter);
+    for (const product of matched) product.lowStockAlertedStock = product.stock;
+    return { modifiedCount: matched.length };
   },
 });
 

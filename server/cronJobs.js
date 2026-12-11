@@ -351,6 +351,7 @@ const runLowStockCheck = async ({ dryRun = false } = {}) => {
       logger.info('🔄 Found products with low stock', { count: lowStockProducts.length });
 
       const byUser = new Map();
+      let alreadyAlerted = 0;
       for (const product of lowStockProducts) {
         // Resolve the store first: a product whose store is missing must not burn its alert level.
         const store = await Store.findById(product.storeId);
@@ -359,36 +360,66 @@ const runLowStockCheck = async ({ dryRun = false } = {}) => {
           continue;
         }
 
-        // Alert once per stock level: skip when this exact level was already alerted. The claim is an
-        // atomic conditional update, so overlapping runs cannot double-send.
-        let claimable = false;
-        if (dryRun) {
-          claimable = product.lowStockAlertedStock !== product.stock;
-        } else {
-          const claim = await Product.updateOne(
-            { _id: product._id, stock: product.stock, lowStockAlertedStock: { $ne: product.stock } },
-            { $set: { lowStockAlertedStock: product.stock } },
-            { timestamps: false }
-          );
-          claimable = Boolean(claim && claim.modifiedCount > 0);
+        // Alert once per stock level: skip when this exact level was already alerted.
+        // Nothing is written here. The level is only recorded after the notification that covers it
+        // is saved, so a message that cannot be built or a save that fails never burns the level.
+        if (product.lowStockAlertedStock === product.stock) {
+          alreadyAlerted += 1;
+          continue;
         }
-        if (!claimable) continue;
 
         const key = String(store.userId);
         if (!byUser.has(key)) byUser.set(key, { userId: store.userId, items: [] });
         byUser.get(key).items.push({ product, store });
       }
 
+      if (alreadyAlerted > 0) {
+        logger.info('low_stock_level_already_alerted_skipped', { count: alreadyAlerted });
+      }
+
       // One message per user per run: a normal message for a single product, a short summary for several.
       for (const { userId, items } of byUser.values()) {
+        const storeId = String(items[0]?.store?._id ?? '');
         const built = buildLowStockMessage(items);
-        if (!built) continue;
+        if (!built) {
+          // Nothing was claimed, so these products can still alert at this level on a later run.
+          logger.warn('low_stock_alert_released_no_message', { storeId, productCount: items.length });
+          continue;
+        }
         if (dryRun) {
           report.push({ userId: String(userId), messages: 1, items: items.length, summary: items.length > 1, products: items.map(({ product }) => String(product._id)) });
           logger.info('low_stock_dry_run_merchant', { userId, items: items.length, summary: items.length > 1 });
           continue;
         }
-        await new Notification({ user: userId, title: built.title, message: built.message, isRead: false }).save();
+        // Only products whose stock still equals the level that was scanned, and that are still
+        // unalerted at that level, can be marked. Keeps a concurrent run from double-marking.
+        const markFilter = {
+          $or: items.map(({ product }) => ({ _id: product._id, stock: product.stock })),
+          $expr: { $ne: ['$lowStockAlertedStock', '$stock'] }
+        };
+        const pending = await Product.countDocuments(markFilter);
+        if (pending === 0) {
+          logger.info('low_stock_level_already_alerted_skipped', { storeId, count: items.length });
+          continue;
+        }
+        try {
+          await new Notification({ user: userId, title: built.title, message: built.message, isRead: false }).save();
+        } catch (err) {
+          // The save failed, so the stock levels stay unrecorded and the next run retries them.
+          logger.warn('low_stock_alert_released_save_failed', { storeId, productCount: items.length, err: err && err.message });
+          continue;
+        }
+        // Record the alerted level only now, for exactly the products in the notification that was
+        // just saved, in one update per merchant. A product whose stock moved meanwhile is skipped.
+        try {
+          await Product.updateMany(
+            markFilter,
+            [{ $set: { lowStockAlertedStock: '$stock' } }],
+            { timestamps: false }
+          );
+        } catch (err) {
+          logger.warn('low_stock_alert_mark_failed', { storeId, productCount: items.length, err: err && err.message });
+        }
         dispatchMultiChannelNotification({
           userId,
           event: 'low_stock',
