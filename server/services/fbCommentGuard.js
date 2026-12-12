@@ -86,8 +86,19 @@ async function recordUnreplyableComment({ bot, conversation, content, messageId,
     if (!bot || !bot.userId) return { notified: false };
     const title = noticeTitle(bot.name, reason);
     const since = new Date(now().getTime() - NOTICE_WINDOW_MS);
-    const recent = await Notification.findOne({ user: bot.userId, title, createdAt: { $gte: since } }).select('_id').lean();
-    if (recent) return { notified: false };
+    const recent = await Notification.findOne({ user: bot.userId, title, createdAt: { $gte: since } }).select('_id createdAt').lean();
+    if (recent) {
+      // The merchant gets nothing in this case, so say why here: without this line a
+      // suppressed notice is indistinguishable from a notice that was never attempted.
+      logger.info('fb_comment_merchant_notice_suppressed', {
+        botId: String(bot._id),
+        reason,
+        commentId,
+        dedupedAgainst: recent.createdAt || null,
+        windowHours: NOTICE_WINDOW_MS / (60 * 60 * 1000),
+      });
+      return { notified: false };
+    }
     await Notification.create({ user: bot.userId, title, message: noticeMessage(bot.name, reason), isRead: false });
     logger.info('fb_comment_merchant_notified', { botId: String(bot._id), reason, commentId });
     return { notified: true };
