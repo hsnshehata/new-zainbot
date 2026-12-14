@@ -13,6 +13,8 @@ const AiTierEntitlement = require('../models/AiTierEntitlement');
 const AiUserOverride = require('../models/AiUserOverride');
 const AiModelCatalog = require('../models/AiModelCatalog');
 const { exchangeLongLivedToken } = require('../services/metaAppCredentials');
+const { unsubscribeFacebookPage } = require('../services/facebookPageSubscription');
+const { decryptChannelToken } = require('../services/channelTokenCrypto');
 const {
   createAiModelAccessService,
 } = require('../services/aiModelAccessService');
@@ -473,10 +475,45 @@ exports.updateBot = async (req, res) => {
   }
 };
 
+// فك اشتراك الصفحة في الـwebhooks قبل قطع الاتصال.
+// لو فيه بوت تاني شغال على نفس الصفحة منسيبها متشتركة، والفشل مش بيمنع القطع.
+async function unsubscribePageIfUnused(bot, reason) {
+  if (!bot || !bot.facebookPageId || !bot.facebookApiKey) return;
+  const pageId = String(bot.facebookPageId);
+  try {
+    const otherBot = await Bot.exists({
+      facebookPageId: pageId,
+      _id: { $ne: bot._id },
+      archivedAt: null,
+    });
+    if (otherBot) {
+      logger.info('facebook_webhook_unsubscribe_skipped_shared_page', { pageId, botId: bot._id, reason });
+      return;
+    }
+    // Reads of facebookApiKey stay ciphertext, so decrypt before it goes to Graph.
+    await unsubscribeFacebookPage({
+      pageId,
+      accessToken: decryptChannelToken(bot.facebookApiKey),
+      botId: bot._id,
+      reason,
+    });
+  } catch (err) {
+    logger.warn('facebook_webhook_unsubscribe_failed', {
+      pageId,
+      botId: bot._id,
+      reason,
+      err: err.message,
+    });
+  }
+}
+
 // حذف بوت
 exports.deleteBot = async (req, res) => {
   try {
     const bot = req.bot;
+    // A page left subscribed after its bot is archived keeps sending webhooks nothing answers.
+    // Best effort: a Facebook error must not block the merchant's archive.
+    await unsubscribePageIfUnused(bot, 'bot_archived');
     bot.isActive = false;
     bot.archivedAt = new Date();
     await bot.save();
@@ -511,7 +548,10 @@ exports.unlinkFacebookPage = async (req, res) => {
       return res.status(403).json({ message: 'غير مصرح لك بتعديل هذا البوت' });
     }
 
-    // إلغاء ربط صفحة فيسبوك
+    // إلغاء ربط صفحة فيسبوك — نفك الاشتراك قبل ما نمسح التوكن،
+    // وإلا الصفحة تفضل متشتركة ورسائل العملاء تروح لصفحة مفيهاش بوت
+    await unsubscribePageIfUnused(bot, 'facebook_page_unlinked');
+
     bot.facebookApiKey = '';
     bot.facebookPageId = '';
     await bot.save();
