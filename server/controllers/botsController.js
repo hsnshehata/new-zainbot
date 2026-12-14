@@ -13,8 +13,7 @@ const AiTierEntitlement = require('../models/AiTierEntitlement');
 const AiUserOverride = require('../models/AiUserOverride');
 const AiModelCatalog = require('../models/AiModelCatalog');
 const { exchangeLongLivedToken } = require('../services/metaAppCredentials');
-const { unsubscribeFacebookPage } = require('../services/facebookPageSubscription');
-const { decryptChannelToken } = require('../services/channelTokenCrypto');
+const { unsubscribePageIfUnused } = require('../services/facebookPageSubscription');
 const {
   createAiModelAccessService,
 } = require('../services/aiModelAccessService');
@@ -474,38 +473,6 @@ exports.updateBot = async (req, res) => {
     res.status(500).json({ message: 'خطأ في السيرفر', error: err.message });
   }
 };
-
-// فك اشتراك الصفحة في الـwebhooks قبل قطع الاتصال.
-// لو فيه بوت تاني شغال على نفس الصفحة منسيبها متشتركة، والفشل مش بيمنع القطع.
-async function unsubscribePageIfUnused(bot, reason) {
-  if (!bot || !bot.facebookPageId || !bot.facebookApiKey) return;
-  const pageId = String(bot.facebookPageId);
-  try {
-    const otherBot = await Bot.exists({
-      facebookPageId: pageId,
-      _id: { $ne: bot._id },
-      archivedAt: null,
-    });
-    if (otherBot) {
-      logger.info('facebook_webhook_unsubscribe_skipped_shared_page', { pageId, botId: bot._id, reason });
-      return;
-    }
-    // Reads of facebookApiKey stay ciphertext, so decrypt before it goes to Graph.
-    await unsubscribeFacebookPage({
-      pageId,
-      accessToken: decryptChannelToken(bot.facebookApiKey),
-      botId: bot._id,
-      reason,
-    });
-  } catch (err) {
-    logger.warn('facebook_webhook_unsubscribe_failed', {
-      pageId,
-      botId: bot._id,
-      reason,
-      err: err.message,
-    });
-  }
-}
 
 // حذف بوت
 exports.deleteBot = async (req, res) => {
