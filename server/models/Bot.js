@@ -119,6 +119,8 @@ const botSchema = new mongoose.Schema({
   // إعدادات إيقاف الردود بكلمة مفتاحية من المالك
   ownerPauseKeyword: { type: String, trim: true },
   ownerPauseDurationMinutes: { type: Number, default: 30 },
+  // إيقاف الرد تلقائيًا لما حد من فريق الصفحة يرد على العميل (مقفول افتراضيًا)
+  humanHandoffMuteEnabled: { type: Boolean, default: false },
   workingHours: {
     type: new mongoose.Schema({
       start: { type: String, trim: true },
