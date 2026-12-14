@@ -41,6 +41,7 @@ exports.getSettings = async (req, res) => {
       ownerPauseKeyword: bot.ownerPauseKeyword || '',
       ownerPauseKeyword: bot.ownerPauseKeyword || '',
       ownerPauseDurationMinutes: bot.ownerPauseDurationMinutes ?? 30,
+      humanHandoffMuteEnabled: Boolean(bot.humanHandoffMuteEnabled),
       commentReplyMode: bot.commentReplyMode || 'ai',
       commentKeywords: bot.commentKeywords || [],
       commentDefaultReply: bot.commentDefaultReply || '',
@@ -59,7 +60,7 @@ exports.getSettings = async (req, res) => {
 exports.updateSettings = async (req, res) => {
   try {
     const botId = req.params.id;
-    const { workingHours, messagingOptinsEnabled, messageReactionsEnabled, messagingReferralsEnabled, messageEditsEnabled, inboxLabelsEnabled, commentsRepliesEnabled, ownerPauseKeyword, ownerPauseDurationMinutes, commentReplyMode, commentKeywords, commentDefaultReply, privateReplyMessage } = req.body;
+    const { workingHours, messagingOptinsEnabled, messageReactionsEnabled, messagingReferralsEnabled, messageEditsEnabled, inboxLabelsEnabled, commentsRepliesEnabled, ownerPauseKeyword, ownerPauseDurationMinutes, humanHandoffMuteEnabled, commentReplyMode, commentKeywords, commentDefaultReply, privateReplyMessage } = req.body;
     logger.info('📝 محاولة تحديث إعدادات البوت', { botId, bodyKeys: Object.keys(req.body || {}) });
 
     const bot = await Bot.findById(botId);
@@ -142,6 +143,10 @@ exports.updateSettings = async (req, res) => {
       hasChanges = true;
     }
 
+    if (humanHandoffMuteEnabled !== undefined) {
+      bot.humanHandoffMuteEnabled = Boolean(humanHandoffMuteEnabled);
+    }
+
     if (ownerPauseDurationMinutes !== undefined) {
       const durationNumber = Number(ownerPauseDurationMinutes);
       if (Number.isNaN(durationNumber) || durationNumber < 0 || durationNumber > 10080) {
@@ -170,6 +175,7 @@ exports.updateSettings = async (req, res) => {
       ownerPauseKeyword: bot.ownerPauseKeyword || '',
       ownerPauseKeyword: bot.ownerPauseKeyword || '',
       ownerPauseDurationMinutes: bot.ownerPauseDurationMinutes ?? 30,
+      humanHandoffMuteEnabled: Boolean(bot.humanHandoffMuteEnabled),
       commentReplyMode: bot.commentReplyMode || 'ai',
       commentKeywords: bot.commentKeywords || [],
       commentDefaultReply: bot.commentDefaultReply || '',

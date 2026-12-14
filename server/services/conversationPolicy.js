@@ -5,6 +5,8 @@
 // for bots that have no store catalog.
 
 const STOP_MUTE_MS = 12 * 60 * 60 * 1000;
+// لما حد من فريق الصفحة يرد على العميل، البوت يسكت ٤ ساعات في المحادثة دي بس
+const HUMAN_HANDOFF_MUTE_MS = 4 * 60 * 60 * 1000;
 
 function normalize(text) {
   return String(text || '')
@@ -78,6 +80,7 @@ const STORELESS_ORDER_NOTE =
 
 module.exports = {
   STOP_MUTE_MS,
+  HUMAN_HANDOFF_MUTE_MS,
   detectStopRequest,
   detectResumeRequest,
   stopAckReply,

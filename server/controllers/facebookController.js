@@ -8,6 +8,7 @@ const { buildReactionReply, persistSentReply } = require('../utils/reactionReply
 const { describeGraphFailure, describeCaughtError } = require('../services/metaSendErrors');
 const { isGroupComment, isPermissionRefusal, recordUnreplyableComment } = require('../services/fbCommentGuard');
 const { classifyWebhookEntry } = require('../services/webhookEventClassifier');
+const { applyHumanHandoffMute } = require('../services/humanHandoff');
 
 const handleMessage = async (req, res) => {
   try {
@@ -126,6 +127,36 @@ const handleMessage = async (req, res) => {
                 logger.warn('fb_echo_keyword_no_recipient');
               }
             }
+            // رد من فريق الصفحة نفسه (مش من إرسال البوت): نسكت في المحادثة دي بس لمدة ٤ ساعات
+            if (bot.humanHandoffMuteEnabled) {
+              try {
+                const handoff = await applyHumanHandoffMute({
+                  bot,
+                  message: webhookEvent.message,
+                  recipientId: webhookEvent.recipient?.id,
+                  Conversation,
+                  ourAppId: process.env.FACEBOOK_APP_ID?.trim(),
+                });
+                if (handoff.muted) {
+                  logger.info('fb_human_echo_mute_applied', {
+                    botId: bot._id,
+                    conversationId: handoff.conversationId,
+                    until: handoff.until,
+                    source: handoff.reason,
+                  });
+                } else if (String(handoff.reason).startsWith('unknown')) {
+                  // مصدر مش معروف: منسكتش، بنسجل بس
+                  logger.info('fb_echo_source_unknown', {
+                    botId: bot._id,
+                    reason: handoff.reason,
+                    appId: webhookEvent.message.app_id ?? null,
+                  });
+                }
+              } catch (handoffErr) {
+                logger.warn('fb_human_echo_mute_failed', { botId: bot._id, err: handoffErr.message });
+              }
+            }
+
             logger.info('fb_echo_ignored', { text: webhookEvent.message.text });
             continue;
           }
