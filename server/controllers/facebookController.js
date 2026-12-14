@@ -7,6 +7,7 @@ const logger = require('../logger');
 const { buildReactionReply, persistSentReply } = require('../utils/reactionReply');
 const { describeGraphFailure, describeCaughtError } = require('../services/metaSendErrors');
 const { isGroupComment, isPermissionRefusal, recordUnreplyableComment } = require('../services/fbCommentGuard');
+const { classifyWebhookEntry } = require('../services/webhookEventClassifier');
 
 const handleMessage = async (req, res) => {
   try {
@@ -25,7 +26,9 @@ const handleMessage = async (req, res) => {
 
       const bot = await Bot.findOne({ facebookPageId: pageId });
       if (!bot) {
-        logger.warn('fb_bot_not_found', { pageId });
+        // Classified, never quoted: enough to tell a customer message from post activity,
+        // with no message text and no user identifiers.
+        logger.warn('fb_bot_not_found', { pageId, object: body.object, ...classifyWebhookEntry(entry) });
         continue;
       }
 
