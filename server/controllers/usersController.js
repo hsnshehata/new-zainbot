@@ -5,6 +5,7 @@ const Notification = require('../models/Notification');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { serializeBot } = require('../utils/serializers');
+const { unsubscribePageIfUnused } = require('../services/facebookPageSubscription');
 
 // إنشاء مستخدم جديد
 exports.createUser = async (req, res) => {
@@ -186,6 +187,27 @@ exports.deleteUser = async (req, res) => {
       const logger = require('../logger');
       logger.warn('delete_user_not_found', { userId: req.params.id });
       return res.status(404).json({ message: 'المستخدم غير موجود' });
+    }
+
+    // فك اشتراك صفحات فيسبوك قبل حذف البوتات، وإلا الصفحة تفضل متشتركة
+    // ورسائل العملاء تروح لصفحة مفيهاش بوت. الفشل مش بيمنع حذف الحساب.
+    try {
+      const linkedBots = await Bot.find({ userId: user._id, facebookPageId: { $ne: '' } })
+        .select('_id facebookPageId facebookApiKey')
+        .lean();
+      const handledPages = new Set();
+      for (const linkedBot of linkedBots) {
+        const pageId = String(linkedBot.facebookPageId);
+        if (handledPages.has(pageId)) continue;
+        handledPages.add(pageId);
+        await unsubscribePageIfUnused(linkedBot, 'user_deleted', { ignoreUserId: user._id });
+      }
+    } catch (err) {
+      require('../logger').warn('facebook_webhook_unsubscribe_failed', {
+        userId: user._id,
+        reason: 'user_deleted',
+        err: err.message,
+      });
     }
 
     // حذف البوتات المرتبطة بالمستخدم

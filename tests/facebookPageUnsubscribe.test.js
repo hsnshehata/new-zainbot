@@ -184,3 +184,82 @@ test('a page still used by another live bot is left subscribed', async () => {
   assert.equal(res.statusCode, 200);
   assert.equal(called, false);
 });
+
+// Deleting a merchant account deletes their bots, which used to leave every page they had linked
+// subscribed to our webhooks forever: the same silence, months later, with no record of the page.
+const usersController = require('../server/controllers/usersController');
+
+test('deleteUser unsubscribes each linked page before the bots are deleted', async () => {
+  const other = await User.create({
+    username: 'other_owner',
+    email: 'other_owner@example.com',
+    role: 'user',
+    status: 'active',
+    subscriptionTier: 'growth_1k',
+  });
+  const doomed = await User.create({
+    username: 'doomed_owner',
+    email: 'doomed_owner@example.com',
+    role: 'user',
+    status: 'active',
+    subscriptionTier: 'growth_1k',
+  });
+
+  await Bot.create({ name: 'own page', userId: doomed._id, facebookPageId: 'PAGE_OWN', facebookApiKey: TOKEN });
+  // Two bots of the same account on one page unsubscribe once, not twice.
+  await Bot.create({ name: 'dup page a', userId: doomed._id, facebookPageId: 'PAGE_DUP', facebookApiKey: TOKEN });
+  await Bot.create({ name: 'dup page b', userId: doomed._id, facebookPageId: 'PAGE_DUP', facebookApiKey: TOKEN });
+  // A page another live account still uses must stay subscribed.
+  await Bot.create({ name: 'shared doomed', userId: doomed._id, facebookPageId: 'PAGE_SHARED', facebookApiKey: TOKEN });
+  await Bot.create({ name: 'shared survivor', userId: other._id, facebookPageId: 'PAGE_SHARED', facebookApiKey: TOKEN });
+
+  const calls = [];
+  _setFacebookWebhookUnsubscriberForTests(async ({ pageId, accessToken }) => {
+    calls.push({ pageId, accessToken });
+    return true;
+  });
+
+  const res = mockRes();
+  await usersController.deleteUser({ params: { id: doomed._id.toString() } }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(calls.map((c) => c.pageId).sort(), ['PAGE_DUP', 'PAGE_OWN']);
+  assert.ok(calls.every((c) => c.accessToken === TOKEN), 'the decrypted token goes to Graph');
+  assert.equal(await Bot.countDocuments({ userId: doomed._id }), 0);
+  assert.equal(await User.countDocuments({ _id: doomed._id }), 0);
+  assert.equal(await Bot.countDocuments({ userId: other._id }), 1);
+});
+
+test('a Facebook unsubscribe failure still deletes the account and logs the page id', async () => {
+  const doomed = await User.create({
+    username: 'doomed_fb_error',
+    email: 'doomed_fb_error@example.com',
+    role: 'user',
+    status: 'active',
+    subscriptionTier: 'growth_1k',
+  });
+  await Bot.create({ name: 'fb error page', userId: doomed._id, facebookPageId: 'PAGE_ERR', facebookApiKey: TOKEN });
+
+  _setFacebookWebhookUnsubscriberForTests(async () => {
+    const err = new Error(`Graph says no (token ${TOKEN})`);
+    err.response = { data: { error: { message: 'Invalid OAuth access token' } } };
+    throw err;
+  });
+
+  const warnings = captureWarnings();
+  try {
+    const res = mockRes();
+    await usersController.deleteUser({ params: { id: doomed._id.toString() } }, res);
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(await User.countDocuments({ _id: doomed._id }), 0);
+    assert.equal(await Bot.countDocuments({ userId: doomed._id }), 0);
+
+    const failure = warnings.captured.find((args) => args[0] === 'facebook_webhook_unsubscribe_failed');
+    assert.ok(failure, 'the failure must be logged');
+    assert.equal(failure[1].pageId, 'PAGE_ERR');
+    assert.ok(!JSON.stringify(failure).includes(TOKEN), 'the token must never reach the log');
+  } finally {
+    warnings.restore();
+  }
+});

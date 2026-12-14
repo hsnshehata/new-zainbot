@@ -10,6 +10,8 @@
 
 const axios = require('axios');
 const logger = require('../logger');
+const Bot = require('../models/Bot');
+const { decryptChannelToken } = require('./channelTokenCrypto');
 
 function graphVersion() {
   const configured = process.env.META_GRAPH_API_VERSION?.trim();
@@ -63,7 +65,43 @@ async function unsubscribeFacebookPage({ pageId, accessToken, botId, reason }) {
   }
 }
 
+// Unsubscribe a bot's page unless another live bot still uses that same page.
+// Never throws: the disconnect path must complete even when Facebook or the token fails.
+// Reads of facebookApiKey stay ciphertext, so it is decrypted here before it goes to Graph.
+async function unsubscribePageIfUnused(bot, reason, { ignoreUserId } = {}) {
+  if (!bot || !bot.facebookPageId || !bot.facebookApiKey) return;
+  const pageId = String(bot.facebookPageId);
+  try {
+    const sharedPageQuery = {
+      facebookPageId: pageId,
+      _id: { $ne: bot._id },
+      archivedAt: null,
+    };
+    // When a whole account is being deleted, that account's own bots are not "another live bot".
+    if (ignoreUserId) sharedPageQuery.userId = { $ne: ignoreUserId };
+    const otherBot = await Bot.exists(sharedPageQuery);
+    if (otherBot) {
+      logger.info('facebook_webhook_unsubscribe_skipped_shared_page', { pageId, botId: bot._id, reason });
+      return;
+    }
+    await unsubscribeFacebookPage({
+      pageId,
+      accessToken: decryptChannelToken(bot.facebookApiKey),
+      botId: bot._id,
+      reason,
+    });
+  } catch (err) {
+    logger.warn('facebook_webhook_unsubscribe_failed', {
+      pageId,
+      botId: bot._id,
+      reason,
+      err: redact(err.message, bot.facebookApiKey),
+    });
+  }
+}
+
 module.exports = {
   unsubscribeFacebookPage,
+  unsubscribePageIfUnused,
   _setFacebookWebhookUnsubscriberForTests,
 };
