@@ -10,6 +10,11 @@ const logger = require('../logger');
 const QUOTA_CUSTOMER_REPLY = 'أهلاً بك 🌷 وصلتنا رسالتك وهنرد عليك في أقرب وقت بإذن الله.';
 const NOTICE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
+// Some messages carry no text at all (an attachment or sticker with no caption).
+// botEngine's placeholderForMedia renders those as [وسائط], so the quota path
+// stores the same shape and the thread renders consistently.
+const MEDIA_PLACEHOLDER = '[وسائط]';
+
 function noticeTitle(botName) {
   return `البوت ${botName || ''} وصل للحد المسموح به من الرسائل`.replace(/\s+/g, ' ').trim();
 }
@@ -22,10 +27,13 @@ function noticeMessage(botName, reason) {
 async function recordQuotaBlocked({ bot, conversation, content, messageId, reason, now = () => new Date() } = {}) {
   // 1) keep the customer's message (once per message id)
   try {
-    if (conversation && content) {
+    if (conversation) {
+      // A message with no text still belongs in the thread: the merchant is told the
+      // customers' messages are kept, so store a placeholder instead of dropping it.
+      const savedContent = content && String(content).trim() ? content : MEDIA_PLACEHOLDER;
       const already = messageId && Array.isArray(conversation.messages) && conversation.messages.some((m) => m && m.messageId === messageId);
       if (!already) {
-        conversation.messages.push({ role: 'user', content, timestamp: now(), messageId: messageId || `msg_quota_${now().getTime()}` });
+        conversation.messages.push({ role: 'user', content: savedContent, timestamp: now(), messageId: messageId || `msg_quota_${now().getTime()}` });
         await conversation.save();
       }
     }
