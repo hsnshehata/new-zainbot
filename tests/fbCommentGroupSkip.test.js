@@ -174,5 +174,13 @@ function reset() {
   assert.equal(conv.messages.length, 1);
   assert.equal(notifications.length, 1);
 
+  // 9. a comment with no text is kept as a placeholder, not dropped
+  reset();
+  const mediaConv = { messages: [], save: async () => undefined };
+  await recordUnreplyableComment({ bot, conversation: mediaConv, content: '', messageId: 'comment_media', reason: 'group_comment' });
+  await recordUnreplyableComment({ bot, conversation: mediaConv, content: '   ', messageId: 'comment_blank', reason: 'group_comment' });
+  assert.deepEqual(mediaConv.messages.map((m) => m.content), ['[وسائط]', '[وسائط]']);
+  assert.equal(notifications.length, 1, 'the placeholder must not change the one-notice-per-24h rule');
+
   console.log('fbCommentGroupSkip: all assertions passed');
 })().catch((err) => { console.error(err); process.exit(1); });

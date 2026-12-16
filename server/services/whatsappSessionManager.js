@@ -9,6 +9,7 @@ const Bot = require('../models/Bot');
 const ChannelConnection = require('../models/ChannelConnection');
 const Conversation = require('../models/Conversation');
 const logger = require('../logger');
+const { whatsappMessageText } = require('../utils/whatsappMessageText');
 const { processMessage } = require('../botEngine');
 const { pickReaction } = require('./whatsappReactions');
 const {
@@ -218,7 +219,7 @@ function createWhatsAppSessionManager(options = {}) {
 
     const isImage = message.type === 'image';
     const isVoice = message.type === 'audio' || message.type === 'ptt';
-    const messageText = message.body || (isImage ? '[صورة]' : isVoice ? '[رسالة صوتية]' : '');
+    const messageText = whatsappMessageText(message);
 
     // Best-effort native WhatsApp reaction; swallows all errors so replies are unaffected.
     const reactionEmoji = pickMessageReaction(messageText);
