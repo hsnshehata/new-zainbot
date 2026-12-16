@@ -133,3 +133,14 @@ test('rejected Instagram token is notified once and not retried until relinked',
     axios.get = realGet;
   }
 });
+
+test('a quota-blocked message with no text is kept as a media placeholder', async () => {
+  const userId = new mongoose.Types.ObjectId();
+  const botId = new mongoose.Types.ObjectId();
+  const conversation = await Conversation.create({ botId, userId: 'fb_media', channel: 'facebook', messages: [] });
+  const bot = { _id: botId, userId, name: 'فيلا' };
+  await recordQuotaBlocked({ bot, conversation, content: '', messageId: 'mm1', reason: 'daily_limit' });
+  await recordQuotaBlocked({ bot, conversation, content: '   ', messageId: 'mm2', reason: 'daily_limit' });
+  const saved = await Conversation.findById(conversation._id).lean();
+  assert.deepEqual(saved.messages.map((m) => m.content), ['[وسائط]', '[وسائط]']);
+});
