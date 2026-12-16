@@ -20,6 +20,11 @@ const logger = require('../logger');
 
 const NOTICE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
+// A comment can carry no text at all (a photo or a sticker on its own). The notice
+// tells the merchant the comments are kept, so the thread stores the same [وسائط]
+// placeholder botEngine and quotaBlock use instead of dropping it.
+const MEDIA_PLACEHOLDER = '[وسائط]';
+
 function permalinksOf(value) {
   if (!value || typeof value !== 'object') return [];
   const out = [];
@@ -70,10 +75,11 @@ function noticeMessage(botName, reason) {
 async function recordUnreplyableComment({ bot, conversation, content, messageId, commentId, reason = 'group_comment', now = () => new Date() } = {}) {
   // 1) keep the customer's message (once per message id)
   try {
-    if (conversation && content) {
+    if (conversation) {
+      const savedContent = content && String(content).trim() ? content : MEDIA_PLACEHOLDER;
       const already = messageId && Array.isArray(conversation.messages) && conversation.messages.some((m) => m && m.messageId === messageId);
       if (!already) {
-        conversation.messages.push({ role: 'user', content, timestamp: now(), messageId: messageId || `msg_comment_${now().getTime()}` });
+        conversation.messages.push({ role: 'user', content: savedContent, timestamp: now(), messageId: messageId || `msg_comment_${now().getTime()}` });
         await conversation.save();
       }
     }

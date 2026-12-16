@@ -8,6 +8,7 @@ const PlatformWhatsAppSession = require('../models/PlatformWhatsAppSession');
 const Bot = require('../models/Bot');
 const Conversation = require('../models/Conversation');
 const logger = require('../logger');
+const { whatsappMessageText } = require('../utils/whatsappMessageText');
 const { pickReaction } = require('./whatsappReactions');
 const {
   createAutoReplyGuard,
@@ -331,7 +332,7 @@ function createPlatformWhatsappSession(options = {}) {
 
     const isImage = message.type === 'image';
     const isVoice = message.type === 'audio' || message.type === 'ptt';
-    const messageText = message.body || (isImage ? '[صورة]' : isVoice ? '[رسالة صوتية]' : '');
+    const messageText = whatsappMessageText(message);
 
     // Route verified merchants and LINK-XXXXXX verification codes to the
     // Merchant Assistant BEFORE the normal ZainBot Main visitor flow.
