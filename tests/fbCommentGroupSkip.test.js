@@ -20,6 +20,7 @@ const POST_PERMALINK = 'https://www.facebook.com/750083930735262/posts/108311567
 
 let axiosImpl = async () => ({ data: { id: 'ok' } });
 const posts = [];
+const modelCalls = [];
 const axiosStub = {
   get: async (...a) => axiosImpl('get', ...a),
   post: async (...a) => { posts.push(a); return axiosImpl('post', ...a); },
@@ -48,7 +49,7 @@ Module._load = function (request, parent) {
   if (/[\\/]models[\\/]Bot$/.test(rel)) return Bot;
   if (/[\\/]models[\\/]Conversation$/.test(rel)) return Conversation;
   if (/[\\/]models[\\/]Notification$/.test(rel)) return Notification;
-  if (/[\\/]botEngine$/.test(rel)) return { processMessage: async () => 'رد تجريبي', processFeedback: async () => undefined };
+  if (/[\\/]botEngine$/.test(rel)) return { processMessage: async (...a) => { modelCalls.push(a); return 'رد تجريبي'; }, processFeedback: async () => undefined };
   if (/[\\/]services[\\/]channelGuard$/.test(rel)) return { isBotAllowed: () => true };
   if (/[\\/]utils[\\/]reactionReply$/.test(rel)) return { buildReactionReply: () => null, persistSentReply: async () => undefined };
   if (/[\\/]services[\\/]metaSendErrors$/.test(rel)) return realLoad.apply(this, arguments);
@@ -77,15 +78,15 @@ function fakeRes() {
   return res;
 }
 
-function webhookBody({ permalink, commentId = '1242309374822326' }) {
+function webhookBody({ permalink, commentId = '1242309374822326', message = 'بكام الدبلة بالاسم' }) {
   const value = {
     item: 'comment',
     verb: 'add',
     comment_id: commentId,
     post_id: `${PAGE_ID}_1241550798231517`,
-    message: 'بكام الدبلة بالاسم',
     from: { id: '40547761481536815', name: 'عميل' },
   };
+  if (message !== null) value.message = message;
   if (permalink) value.permalink_url = permalink;
   return { object: 'page', entry: [{ id: PAGE_ID, changes: [{ field: 'feed', value }] }] };
 }
@@ -94,6 +95,7 @@ function reset() {
   posts.length = 0;
   logs.length = 0;
   notifications.length = 0;
+  modelCalls.length = 0;
   axiosImpl = async () => ({ data: { id: 'ok' } });
   botDoc = {
     _id: 'bot1',
@@ -181,6 +183,26 @@ function reset() {
   await recordUnreplyableComment({ bot, conversation: mediaConv, content: '   ', messageId: 'comment_blank', reason: 'group_comment' });
   assert.deepEqual(mediaConv.messages.map((m) => m.content), ['[وسائط]', '[وسائط]']);
   assert.equal(notifications.length, 1, 'the placeholder must not change the one-notice-per-24h rule');
+
+  // 10. a comment with no text: recorded, merchant told, no public reply, no model call
+  reset();
+  res = fakeRes();
+  await handleMessage({ body: webhookBody({ permalink: POST_PERMALINK, commentId: '777', message: null }) }, res);
+  assert.equal(res._status, 200);
+  assert.equal(posts.length, 0, 'an empty comment must not get a public reply');
+  assert.equal(modelCalls.length, 0, 'the model must not be asked to answer an empty string');
+  assert.deepEqual(conversationDoc.messages.map((m) => m.content), ['[وسائط]']);
+  assert.equal(notifications.length, 1, 'the merchant still needs to see it');
+  assert.ok(String(notifications[0].title).includes('من غير نص'), String(notifications[0].title));
+  assert.ok(logs.some((l) => l[0] === 'fb_comment_no_text_recorded'));
+
+  // 11. a comment with no comment id is still unusable and skipped
+  reset();
+  res = fakeRes();
+  await handleMessage({ body: webhookBody({ permalink: POST_PERMALINK, commentId: null }) }, res);
+  assert.equal(res._status, 200);
+  assert.equal(posts.length, 0);
+  assert.equal(conversationDoc.messages.length, 0);
 
   console.log('fbCommentGroupSkip: all assertions passed');
 })().catch((err) => { console.error(err); process.exit(1); });

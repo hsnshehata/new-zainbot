@@ -309,7 +309,10 @@ const handleMessage = async (req, res) => {
             const commenterId = commentEvent.from?.id;
             const commenterName = commentEvent.from?.name;
 
-            if (!commenterId || !message) {
+            // A comment with no text is not missing data: a photo or a sticker on its own
+            // arrives without a message body. Only an event with no commenter or no comment
+            // id cannot be handled at all.
+            if (!commenterId || !commentId) {
               logger.warn('fb_comment_missing_data', { commentEvent });
               continue;
             }
@@ -358,6 +361,22 @@ const handleMessage = async (req, res) => {
                 messageId: `comment_${commentId}`,
                 commentId,
                 reason: 'group_comment',
+              });
+              continue;
+            }
+
+            // A comment with no text is not a question, so no reply is generated: asking
+            // the model to answer an empty string would invent something on the merchant's
+            // public post. It is still kept in the thread and handed to the merchant.
+            if (!message) {
+              logger.info('fb_comment_no_text_recorded', { commentId });
+              await recordUnreplyableComment({
+                bot,
+                conversation,
+                content: message,
+                messageId: `comment_${commentId}`,
+                commentId,
+                reason: 'no_text',
               });
               continue;
             }
