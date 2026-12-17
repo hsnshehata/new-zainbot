@@ -1495,6 +1495,7 @@ function createAssistantWriteTools(deps = {}) {
       );
     }
 
+    const sentAt = new Date();
     const messageId = `assistant_msg_${pendingAction._id}`;
     await models.Conversation.updateOne(
       { _id: conv._id, botId: bot._id },
@@ -1504,9 +1505,10 @@ function createAssistantWriteTools(deps = {}) {
             role: 'assistant',
             content: payload.text,
             messageId,
-            timestamp: new Date(),
+            timestamp: sentAt,
           },
         },
+        $max: { lastMessageAt: sentAt },
       }
     );
 
