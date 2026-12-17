@@ -183,6 +183,46 @@ function parseOptionalDate(value, fieldName) {
   return parsed;
 }
 
+// Inbox cursor helpers (deploy 2).
+//
+// The cursor is an opaque base64url token carrying the sort key of the last row
+// the caller already has: the conversation's stored lastMessageAt and its _id as
+// a tie-breaker. Keyset pagination keeps the query on the
+// { botId: 1, lastMessageAt: -1 } index instead of walking a growing skip.
+function encodeInboxCursor({ lastMessageAt, id }) {
+  const payload = JSON.stringify({ t: lastMessageAt.toISOString(), i: String(id) });
+  return Buffer.from(payload, 'utf8').toString('base64url');
+}
+
+function decodeInboxCursor(rawCursor) {
+  if (typeof rawCursor !== 'string' || !rawCursor.trim()) {
+    throw createBadRequestError('cursor is invalid');
+  }
+
+  let parsed = null;
+  try {
+    parsed = JSON.parse(Buffer.from(rawCursor, 'base64url').toString('utf8'));
+  } catch (err) {
+    throw createBadRequestError('cursor is invalid');
+  }
+
+  const parsedDate = parsed && typeof parsed.t === 'string' ? new Date(parsed.t) : null;
+  const parsedId = parsed && typeof parsed.i === 'string' ? parsed.i : null;
+  if (
+    !parsedDate ||
+    Number.isNaN(parsedDate.getTime()) ||
+    !parsedId ||
+    !mongoose.Types.ObjectId.isValid(parsedId)
+  ) {
+    throw createBadRequestError('cursor is invalid');
+  }
+
+  return { lastMessageAt: parsedDate, id: new mongoose.Types.ObjectId(parsedId) };
+}
+
+exports.encodeInboxCursor = encodeInboxCursor;
+exports.decodeInboxCursor = decodeInboxCursor;
+
 async function fetchMessages({
   botId,
   channelType,
@@ -190,6 +230,8 @@ async function fetchMessages({
   endDate,
   page,
   limit,
+  cursor,
+  sortByLastMessageAt = false,
 }) {
   if (!botId || !channelType) {
     const error = new Error('معرف البوت أو القناة غير محدد.');
@@ -209,22 +251,81 @@ async function fetchMessages({
     if (parsedEndDate) query['messages.timestamp'].$lte = parsedEndDate;
   }
 
+  const useCursor = typeof cursor === 'string' && cursor.trim().length > 0;
+  if (useCursor && !sortByLastMessageAt) {
+    throw createBadRequestError('cursor requires sortByLastMessageAt');
+  }
+
+  if (useCursor) {
+    const cursorKey = decodeInboxCursor(cursor);
+    const keysetQuery = {
+      $and: [
+        query,
+        {
+          $or: [
+            { lastMessageAt: { $lt: cursorKey.lastMessageAt } },
+            { lastMessageAt: cursorKey.lastMessageAt, _id: { $lt: cursorKey.id } },
+          ],
+        },
+      ],
+    };
+
+    // One extra row tells us whether another page exists without a count query.
+    const rows = await Conversation.find(keysetQuery)
+      .select('userId username messages lastMessageAt')
+      .sort({ lastMessageAt: -1, _id: -1 })
+      .limit(normalizedLimit + 1)
+      .lean();
+
+    const hasMore = rows.length > normalizedLimit;
+    const conversations = hasMore ? rows.slice(0, normalizedLimit) : rows;
+    const lastRow = conversations[conversations.length - 1];
+    const nextCursor =
+      hasMore && lastRow && lastRow.lastMessageAt
+        ? encodeInboxCursor({ lastMessageAt: new Date(lastRow.lastMessageAt), id: lastRow._id })
+        : null;
+
+    return {
+      conversations,
+      totalConversations: null,
+      currentPage: null,
+      totalPages: null,
+      hasMore,
+      nextCursor,
+    };
+  }
+
   const skip = (normalizedPage - 1) * normalizedLimit;
+  const sort = sortByLastMessageAt
+    ? { lastMessageAt: -1, _id: -1 }
+    : { 'messages.timestamp': -1 };
   const [conversations, totalConversations] = await Promise.all([
     Conversation.find(query)
-      .select('userId username messages')
-      .sort({ 'messages.timestamp': -1 })
+      .select('userId username messages lastMessageAt')
+      .sort(sort)
       .skip(skip)
       .limit(normalizedLimit)
       .lean(),
     Conversation.countDocuments(query),
   ]);
 
+  const hasMore = normalizedPage * normalizedLimit < totalConversations;
+  const lastRow = conversations[conversations.length - 1];
+  // The first request carries no cursor, so hand the client one to continue
+  // with once the new sort is on. Without the flag there is no stable keyset,
+  // and the page contract stays exactly as it was.
+  const nextCursor =
+    sortByLastMessageAt && hasMore && lastRow && lastRow.lastMessageAt
+      ? encodeInboxCursor({ lastMessageAt: new Date(lastRow.lastMessageAt), id: lastRow._id })
+      : null;
+
   return {
     conversations,
     totalConversations,
     currentPage: normalizedPage,
     totalPages: Math.ceil(totalConversations / normalizedLimit),
+    hasMore,
+    nextCursor,
   };
 }
 
@@ -238,6 +339,8 @@ exports.getMessages = async (req, res) => {
       endDate: req.query.endDate,
       page: req.query.page,
       limit: req.query.limit,
+      cursor: req.query.cursor,
+      sortByLastMessageAt: process.env.INBOX_LAST_MESSAGE_AT_SORT === 'on',
     });
     return res.status(200).json(result);
   } catch (err) {

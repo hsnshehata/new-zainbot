@@ -532,7 +532,7 @@ router.get("/conversations", authenticate, loadAccessibleBot, async (req, res) =
 router.get("/:botId", authenticate, loadAccessibleBot, async (req, res) => {
   try {
     const { botId } = req.params;
-    const { type, startDate, endDate, page, limit } = req.query;
+    const { type, startDate, endDate, page, limit, cursor } = req.query;
     const bot = req.bot;
     const result = await messagesController.fetchMessages({
       botId,
@@ -541,6 +541,8 @@ router.get("/:botId", authenticate, loadAccessibleBot, async (req, res) => {
       endDate,
       page,
       limit,
+      cursor,
+      sortByLastMessageAt: process.env.INBOX_LAST_MESSAGE_AT_SORT === 'on',
     });
 
     // Enrich a bounded batch of missing/placeholder usernames with limited concurrency
@@ -556,6 +558,8 @@ router.get("/:botId", authenticate, loadAccessibleBot, async (req, res) => {
       totalConversations: result.totalConversations,
       currentPage: result.currentPage,
       totalPages: result.totalPages,
+      hasMore: result.hasMore === true,
+      nextCursor: result.nextCursor || null,
     });
   } catch (err) {
     logger.error("Error fetching conversations", { err: err.message });
