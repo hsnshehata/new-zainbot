@@ -6,7 +6,7 @@
   const MAP = { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;', '`':'&#96;' };
   function esc(v){ return String(v == null ? '' : v).replace(/[&<>"'`]/g, ch => MAP[ch]); }
   function parse(v){
-    try { return new URL(String(v).trim(), location.href); } catch (_) { return null; }
+    try { return new URL(String(v).trim(), typeof location !== 'undefined' ? location.href : undefined); } catch (_) { return null; }
   }
   // Returns an attribute-safe URL, or the (escaped) fallback when unsafe.
   function url(v, fallback){
@@ -24,11 +24,14 @@
       if (t && t.tagName === 'IMG' && t.src !== PH && !t.dataset.phDone) { t.dataset.phDone = '1'; t.src = PH; t.alt = ''; }
     }, true);
   } catch(_){}
+  function deliverImg(raw){
+    return typeof window.cloudinaryDeliveryUrl === 'function' ? window.cloudinaryDeliveryUrl(raw) : raw;
+  }
   function img(v, fallback){
     const raw = v == null ? '' : String(v).trim();
     if (!raw && (!fallback || /icons\/icon-512\.png$/.test(fallback))) return PH;
     if (/^data:image\/(png|jpe?g|gif|webp|avif|svg\+xml)[;,]/i.test(raw)) return esc(raw);
-    return url(raw, fallback);
+    return url(raw ? deliverImg(raw) : raw, fallback ? deliverImg(fallback) : fallback);
   }
   // wa.me expects digits only; tel/mailto keep scheme fixed and escape the rest.
   function digits(v){ return esc(String(v == null ? '' : v).replace(/\D/g, '')); }

@@ -4,10 +4,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const cldCode = fs.readFileSync(path.join(__dirname, '..', 'public/js/cloudinary-delivery.js'), 'utf8');
 const code = fs.readFileSync(path.join(__dirname, '..', 'public/js/storefront-safe.js'), 'utf8');
 const win = { };
-vm.runInNewContext(code, { window: win, document: { documentElement: { lang: 'ar' } }, URL }, {});
+const sandbox = { window: win, globalThis: win, document: { documentElement: { lang: 'ar' } }, location: { href: 'https://zainbot.com/store/demo/landing' }, URL };
+vm.runInNewContext(cldCode, sandbox, { filename: 'cloudinary-delivery.js' });
+vm.runInNewContext(code, sandbox, { filename: 'storefront-safe.js' });
 const S = win.StorefrontSafe;
+const cld = win.cloudinaryDeliveryUrl;
 
 test('sale badge shows percent and old price', () => {
   const html = S.priceBlock({ price: 100, currency: 'EGP', hasOffer: true, originalPrice: 100, discountedPrice: 75 });
@@ -26,4 +30,61 @@ test('out of stock and low stock labels', () => {
 test('product controller accepts the string "true" for hasOffer (multipart sends strings)', () => {
   const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'server', 'controllers', 'productController.js'), 'utf8');
   assert.equal((src.match(/\["yes", "true", "on", "1"\]\.includes\(String\(hasOffer\)/g) || []).length, 2);
+});
+
+test('cloudinary delivery helper inserts f_auto,q_auto on plain Cloudinary URLs and is idempotent', () => {
+  const plain = 'https://res.cloudinary.com/demo/image/upload/v1734000000/zainbot-store/shirt.jpg';
+  const expected = 'https://res.cloudinary.com/demo/image/upload/f_auto,q_auto/v1734000000/zainbot-store/shirt.jpg';
+  assert.equal(cld(plain), expected);
+  assert.equal(cld(cld(plain)), expected);
+  assert.equal(S.img(plain), expected);
+  assert.equal(S.img(S.img(plain)), expected);
+
+  const noVersion = 'https://res.cloudinary.com/demo/image/upload/zainbot-store/shirt.jpg?v=2#top';
+  assert.equal(cld(noVersion), 'https://res.cloudinary.com/demo/image/upload/f_auto,q_auto/zainbot-store/shirt.jpg?v=2#top');
+
+  const rootAsset = 'https://res.cloudinary.com/demo/image/upload/shirt.jpg';
+  assert.equal(cld(rootAsset), 'https://res.cloudinary.com/demo/image/upload/f_auto,q_auto/shirt.jpg');
+});
+
+test('cloudinary delivery helper leaves already-transformed Cloudinary URLs untouched', () => {
+  const cases = [
+    'https://res.cloudinary.com/demo/image/upload/f_auto,q_auto/v1734000000/zainbot-store/shirt.jpg',
+    'https://res.cloudinary.com/demo/image/upload/c_limit,w_1200,h_1200,q_auto,f_auto/v1734000000/zainbot-store/shirt.jpg',
+    'https://res.cloudinary.com/demo/image/upload/w_400/v1734000000/zainbot-store/shirt.jpg',
+    'https://res.cloudinary.com/demo/image/upload/t_product_thumb/v1734000000/shirt.jpg',
+    'https://res.cloudinary.com/demo/image/upload/s--AbCd1234--/v1734000000/shirt.jpg',
+  ];
+  for (const u of cases) {
+    assert.equal(cld(u), u);
+    assert.equal(S.img(u), u);
+  }
+});
+
+test('cloudinary delivery helper leaves non-Cloudinary URLs, non-upload paths, relative paths, and data URIs untouched', () => {
+  const untouched = [
+    'https://i.ibb.co/7JJScM0Q/zain-ai.png',
+    'https://cdn.merchant.example/image/upload/v1/product.jpg',
+    'https://res.cloudinary.com.evil.example/demo/image/upload/v1/product.jpg',
+    'https://res.cloudinary.com/demo/video/upload/v1/clip.mp4',
+    'https://res.cloudinary.com/demo/image/fetch/https://example.com/a.jpg',
+    '/icons/icon-512.png',
+    'images/product.png',
+    'data:image/png;base64,iVBORw0KGgo=',
+    'data:image/svg+xml;utf8,%3Csvg%3E%3C/svg%3E',
+  ];
+  for (const u of untouched) {
+    assert.equal(cld(u), u);
+    assert.equal(S.img(u), u);
+  }
+  // Non-image links via S.url must never be rewritten.
+  const plain = 'https://res.cloudinary.com/demo/image/upload/v1/file.jpg';
+  assert.equal(S.url(plain), plain);
+});
+
+test('storefront loader wires cloudinary-delivery.js before storefront-safe.js', () => {
+  const landingHtml = fs.readFileSync(path.join(__dirname, '..', 'public/landing.html'), 'utf8');
+  const landingJs = fs.readFileSync(path.join(__dirname, '..', 'public/js/store-landing.js'), 'utf8');
+  assert.match(landingHtml, /\/js\/cloudinary-delivery\.js\?v=/);
+  assert.ok(landingJs.indexOf('/js/cloudinary-delivery.js') < landingJs.indexOf('/js/storefront-safe.js'));
 });
