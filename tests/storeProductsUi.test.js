@@ -38,3 +38,35 @@ test('server store link normalization trims dashes', () => {
   assert.equal(n('-tutorial-demo-store'), 'tutorial-demo-store');
   assert.equal(n('My--Shop-_'), 'my-shop');
 });
+
+test('products module applies Cloudinary delivery transform at render time only and preserves stored URLs', async () => {
+  const html = fs.readFileSync(path.join(pub, 'dashboard.html'), 'utf8');
+  const cldIdx = html.indexOf('js/cloudinary-delivery.js');
+  const prodIdx = html.indexOf('js/dashboard-store-products.js');
+  assert.ok(cldIdx !== -1 && prodIdx !== -1 && cldIdx < prodIdx, 'cloudinary-delivery.js must load before dashboard-store-products.js');
+
+  const cldCode = fs.readFileSync(path.join(pub, 'js', 'cloudinary-delivery.js'), 'utf8');
+  const prodCode = fs.readFileSync(path.join(pub, 'js', 'dashboard-store-products.js'), 'utf8');
+  const win = { confirm: () => true };
+  const sandbox = { window: win, globalThis: win, URL, FormData: class { append() {} } };
+  vm.runInNewContext(cldCode, sandbox, { filename: 'cloudinary-delivery.js' });
+  vm.runInNewContext(prodCode, sandbox, { filename: 'dashboard-store-products.js' });
+
+  const plainCld = 'https://res.cloudinary.com/demo/image/upload/v1734000000/zainbot-store/item.jpg';
+  const transformedCld = 'https://res.cloudinary.com/demo/image/upload/w_400/v1734000000/zainbot-store/item.jpg';
+  const imgbb = 'https://i.ibb.co/abc/item.png';
+  const products = [
+    { _id: '1', productName: 'Plain CLD', price: 10, currency: 'EGP', stock: 5, imageUrl: plainCld },
+    { _id: '2', productName: 'Transformed CLD', price: 20, currency: 'EGP', stock: 5, imageUrl: transformedCld },
+    { _id: '3', productName: 'ImgBB', price: 30, currency: 'EGP', stock: 5, imageUrl: imgbb },
+  ];
+  const root = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+  const request = (url) => Promise.resolve(url.includes('/categories') ? [] : { products, total: products.length });
+  win.ZainBotStoreProducts.mount({ root, store: { _id: 'abc' }, request, lang: 'en' });
+  await new Promise((r) => setTimeout(r, 10));
+
+  assert.ok(root.innerHTML.includes('src="https://res.cloudinary.com/demo/image/upload/f_auto,q_auto/v1734000000/zainbot-store/item.jpg"'));
+  assert.ok(root.innerHTML.includes(`src="${transformedCld}"`));
+  assert.ok(root.innerHTML.includes(`src="${imgbb}"`));
+  assert.equal(products[0].imageUrl, plainCld, 'stored/fetched product imageUrl must not be mutated');
+});

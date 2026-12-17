@@ -107,7 +107,10 @@
         document.head.appendChild(f);
       } catch (_) {}
       try { await loadCSS('/css/storefront-polish.css?v=20261128-2'); } catch (_) {}
-      await loadScript('/js/storefront-safe.js');
+      if (typeof window.cloudinaryDeliveryUrl !== 'function') {
+        await loadScript('/js/cloudinary-delivery.js?v=20261217-cld');
+      }
+      await loadScript('/js/storefront-safe.js?v=20261217-cld');
       await loadScript(assets.js);
 
       // انتظار جاهزية القالب

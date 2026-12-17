@@ -38,8 +38,9 @@
   }
 
   function safeImg(u) {
-    u = String(u || '');
-    return /^https:\/\//i.test(u) ? u : '';
+    u = String(u || '').trim();
+    if (!/^https:\/\//i.test(u)) return '';
+    return typeof global.cloudinaryDeliveryUrl === 'function' ? global.cloudinaryDeliveryUrl(u) : u;
   }
 
   function mount(opts) {
