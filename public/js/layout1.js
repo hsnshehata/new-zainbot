@@ -126,7 +126,7 @@
         : '';
       return `
         <div class="cart-item" data-key="${S.esc(id)}" data-id="${S.esc(p._id)}">
-          <img src="${S.img(p.imageUrl,'/icons/icon-512.png')}" alt="${S.esc(p.productName)}">
+          <img src="${S.img(p.imageUrl,'/icons/icon-512.png')}" alt="${S.esc(p.productName)}" loading="lazy" decoding="async">
           <div>
             <div style="font-weight:700;">${S.esc(p.productName)}</div>
             ${opts}
@@ -363,7 +363,7 @@
     return `
       <div class="product-card" aria-label="${S.esc(p.productName)}" data-pid="${S.esc(p._id)}">
         <a class="image" href="?product=${S.esc(p._id)}" data-view="${S.esc(p._id)}" aria-label="عرض سريع">
-          <img src="${S.img(p.imageUrl,'/icons/icon-512.png')}" alt="${S.esc(p.productName)}">
+          <img src="${S.img(p.imageUrl,'/icons/icon-512.png')}" alt="${S.esc(p.productName)}" loading="lazy" decoding="async">
           <button class="fav-toggle ${fav?'active':''}" title="أضف للمفضلة" aria-label="أضف للمفضلة" data-fav="${S.esc(p._id)}"><i class="${fav?'fa-solid fa-heart':'fa-regular fa-heart'}"></i></button>
         </a>
         <div class="content">
@@ -486,7 +486,7 @@
     const actions = hasActions ? `<div style="margin-top:10px;display:flex;gap:10px;flex-wrap:wrap;">${mapsBtn}${siteBtn}</div>` : '';
     return `<footer class="footer-classic"><div class="wrap">
       <div>
-        <div class="brand" style="color:#fff;gap:10px;">${store.storeLogoUrl?`<img src="${S.img(store.storeLogoUrl)}" alt="${S.esc(store.storeName)}" style="width:72px;height:72px;">`:''}<strong>${S.esc(store.storeName||'')}</strong></div>
+        <div class="brand" style="color:#fff;gap:10px;">${store.storeLogoUrl?`<img src="${S.img(store.storeLogoUrl)}" alt="${S.esc(store.storeName)}" style="width:72px;height:72px;" loading="lazy" decoding="async">`:''}<strong>${S.esc(store.storeName||'')}</strong></div>
         <p style="opacity:.8;margin-top:8px;">${S.esc(store.footerText||'')}</p>
       </div>
       <div>
@@ -759,9 +759,9 @@
       <div class="product-detail">
         <button class="close" aria-label="إغلاق"><i class="fa-solid fa-xmark"></i></button>
         <div class="media">
-          <div class="main"><img src="${S.img(images[0],'/icons/icon-512.png')}" alt="${S.esc(p.productName)}"></div>
+          <div class="main"><img src="${S.img(images[0],'/icons/icon-512.png')}" alt="${S.esc(p.productName)}" decoding="async"></div>
           <div class="thumbs">
-            ${images.map((src,i)=>`<button data-idx="${i}"><img src="${S.img(src)}" alt="${S.esc(p.productName)} - صورة ${i+1}"></button>`).join('')}
+            ${images.map((src,i)=>`<button data-idx="${i}"><img src="${S.img(src)}" alt="${S.esc(p.productName)} - صورة ${i+1}" loading="lazy" decoding="async"></button>`).join('')}
           </div>
         </div>
         <div class="info">
