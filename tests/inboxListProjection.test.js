@@ -7,15 +7,19 @@
 
 process.env.MONGOMS_VERSION = process.env.MONGOMS_VERSION || '7.0.24';
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-only-secret-that-is-at-least-32-bytes-long';
+process.env.CREDENTIAL_ENCRYPTION_KEY =
+  process.env.CREDENTIAL_ENCRYPTION_KEY || `base64:${Buffer.alloc(32, 7).toString('base64')}`;
 process.env.NODE_ENV = 'test';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const mongoose = require('mongoose');
 const supertest = require('supertest');
+const axios = require('axios');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 
 const app = require('../server/server');
+const messagesRoutes = require('../server/routes/messages');
 const User = require('../server/models/User');
 const Bot = require('../server/models/Bot');
 const Conversation = require('../server/models/Conversation');
@@ -55,9 +59,17 @@ test.after(async () => {
   if (mongod) await mongod.stop();
 });
 
+const originalAxiosGet = axios.get;
+
 test.beforeEach(async () => {
   await Conversation.deleteMany({});
   await CopilotDraft.deleteMany({});
+  messagesRoutes._usernameEnrichment.clearCooldown();
+});
+
+test.afterEach(() => {
+  axios.get = originalAxiosGet;
+  messagesRoutes._usernameEnrichment.clearCooldown();
 });
 
 test('GET /api/messages/conversations projects summaries (lastMessage + messageCount) and omits messages arrays', async () => {
@@ -454,4 +466,95 @@ test('GET /api/messages/daily/:botId zero-fills empty ranges, honors exact ISO t
     .get(`/api/messages/daily/${bot._id}?startDate=2026-02-30&endDate=2026-03-05`)
     .set('Authorization', `Bearer ${token}`);
   assert.equal(invalidRes.status, 400);
+});
+
+test('GET /api/messages/:botId caps Graph lookups, batches bulkWrite to MongoDB, and cools down failures', async () => {
+  const { ENRICH_MAX_PER_REQUEST } = messagesRoutes._usernameEnrichment;
+  const socialBot = await Bot.create({
+    name: 'Social Enrich Bot',
+    userId: user._id,
+    facebookApiKey: 'test-fb-page-token',
+  });
+
+  const baseTs = new Date('2026-12-16T12:00:00.000Z').getTime();
+  // Create 8 Facebook conversations ordered newest -> oldest (user_1 newest, user_8 oldest)
+  for (let i = 1; i <= 8; i++) {
+    await Conversation.create({
+      botId: socialBot._id,
+      userId: `facebook_user_${i}`,
+      username: 'مستخدم فيسبوك',
+      channel: 'facebook',
+      messages: [
+        {
+          role: 'user',
+          content: `Hello from user ${i}`,
+          timestamp: new Date(baseTs - i * 1000),
+        },
+      ],
+    });
+  }
+
+  const lookedUp = [];
+  axios.get = async (url) => {
+    const id = url.split('/').pop();
+    lookedUp.push(id);
+    if (id === 'user_1') {
+      throw new Error('temporary Graph error');
+    }
+    return { data: { name: `Customer ${id}` } };
+  };
+
+  // Call 1: capped at ENRICH_MAX_PER_REQUEST (5); user_1 fails and cools down; user_2..user_5 persisted
+  const res1 = await supertest(app)
+    .get(`/api/messages/${socialBot._id}?type=facebook&page=1&limit=20`)
+    .set('Authorization', `Bearer ${token}`);
+
+  assert.equal(res1.status, 200);
+  assert.deepEqual(
+    Object.keys(res1.body).sort(),
+    ['conversations', 'currentPage', 'totalConversations', 'totalPages']
+  );
+  assert.equal(res1.body.totalConversations, 8);
+  assert.equal(res1.body.currentPage, 1);
+  assert.equal(res1.body.totalPages, 1);
+  assert.equal(res1.body.conversations.length, 8);
+  assert.equal(lookedUp.length, ENRICH_MAX_PER_REQUEST);
+  assert.deepEqual(lookedUp, ['user_1', 'user_2', 'user_3', 'user_4', 'user_5']);
+
+  assert.equal(res1.body.conversations[0].username, 'مستخدم فيسبوك');
+  assert.equal(res1.body.conversations[1].username, 'Customer user_2');
+  assert.equal(res1.body.conversations[4].username, 'Customer user_5');
+  assert.equal(res1.body.conversations[5].username, 'مستخدم فيسبوك');
+
+  const storedAfter1 = await Conversation.find({ botId: socialBot._id })
+    .sort({ 'messages.timestamp': -1 })
+    .lean();
+  assert.equal(storedAfter1[0].username, 'مستخدم فيسبوك');
+  assert.equal(storedAfter1[1].username, 'Customer user_2');
+  assert.equal(storedAfter1[4].username, 'Customer user_5');
+  assert.equal(storedAfter1[5].username, 'مستخدم فيسبوك');
+  for (const doc of storedAfter1) {
+    assert.equal(doc.lastMessageAt, undefined, 'enrichment must not touch lastMessageAt');
+  }
+
+  // Call 2: user_1 is in cooldown (not retried), user_2..user_5 persisted, user_6..user_8 enriched
+  lookedUp.length = 0;
+  const res2 = await supertest(app)
+    .get(`/api/messages/${socialBot._id}?type=facebook&page=1&limit=20`)
+    .set('Authorization', `Bearer ${token}`);
+
+  assert.equal(res2.status, 200);
+  assert.deepEqual(lookedUp, ['user_6', 'user_7', 'user_8']);
+  assert.equal(res2.body.conversations[0].username, 'مستخدم فيسبوك');
+  assert.equal(res2.body.conversations[5].username, 'Customer user_6');
+  assert.equal(res2.body.conversations[7].username, 'Customer user_8');
+
+  // Call 3: zero lookups (all others persisted, user_1 still in cooldown)
+  lookedUp.length = 0;
+  const res3 = await supertest(app)
+    .get(`/api/messages/${socialBot._id}?type=facebook&page=1&limit=20`)
+    .set('Authorization', `Bearer ${token}`);
+
+  assert.equal(res3.status, 200);
+  assert.deepEqual(lookedUp, []);
 });

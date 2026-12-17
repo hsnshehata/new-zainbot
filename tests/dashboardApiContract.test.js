@@ -13,6 +13,8 @@ const assert = require('node:assert/strict');
 const supertest = require('supertest');
 
 const app = require('../server/server');
+const axios = require('axios');
+const messagesRoutes = require('../server/routes/messages');
 const User = require('../server/models/User');
 const Bot = require('../server/models/Bot');
 const ChatPage = require('../server/models/ChatPage');
@@ -68,12 +70,18 @@ const originals = {
   chatPageFindOne: ChatPage.findOne,
   conversationAggregate: Conversation.aggregate,
   conversationFind: Conversation.find,
+  conversationCountDocuments: Conversation.countDocuments,
+  conversationBulkWrite: Conversation.bulkWrite,
+  conversationFindByIdAndUpdate: Conversation.findByIdAndUpdate,
   copilotDraftFind: CopilotDraft.find,
+  axiosGet: axios.get,
+  dateNow: Date.now,
 };
 
 test.beforeEach(() => {
   process.env.JWT_SECRET = TEST_SECRET;
   process.env.NODE_ENV = 'test';
+  messagesRoutes._usernameEnrichment.clearCooldown();
 });
 
 test.afterEach(() => {
@@ -82,7 +90,13 @@ test.afterEach(() => {
   ChatPage.findOne = originals.chatPageFindOne;
   Conversation.aggregate = originals.conversationAggregate;
   Conversation.find = originals.conversationFind;
+  Conversation.countDocuments = originals.conversationCountDocuments;
+  Conversation.bulkWrite = originals.conversationBulkWrite;
+  Conversation.findByIdAndUpdate = originals.conversationFindByIdAndUpdate;
   CopilotDraft.find = originals.copilotDraftFind;
+  axios.get = originals.axiosGet;
+  Date.now = originals.dateNow;
+  messagesRoutes._usernameEnrichment.clearCooldown();
 });
 
 test('profile without a token is 401 with a stable error code', async () => {
@@ -396,6 +410,244 @@ test('daily messages aggregates in Mongo without Conversation.find and zero-fill
     { date: '2026-12-16', count: 0 },
     { date: '2026-12-17', count: 0 },
   ]);
+});
+
+function stubFetchMessagesQuery(docs, total = docs.length) {
+  Conversation.find = () => ({
+    select() { return this; },
+    sort() { return this; },
+    skip() { return this; },
+    limit() { return this; },
+    lean: async () => docs.map((d) => ({ ...d })),
+  });
+  Conversation.countDocuments = async () => total;
+}
+
+test('GET /api/messages/:botId caps lookups, bounds concurrency, batches writes via bulkWrite, and keeps response shape', async () => {
+  const { ENRICH_MAX_PER_REQUEST, ENRICH_CONCURRENCY } = messagesRoutes._usernameEnrichment;
+  stubAuthenticatedUser(fakeUserDoc());
+  Bot.findOne = async () => ({
+    _id: OTHER_BOT_ID,
+    userId: OWNER_ID,
+    facebookApiKey: 'fb-test-token',
+  });
+
+  const sampleMsg = { role: 'user', content: 'hi', timestamp: '2026-12-16T12:00:00.000Z' };
+  const docs = [
+    { _id: '507f191e810c19729de86100', userId: 'facebook_named_1', username: 'Already Named', messages: [sampleMsg] },
+    { _id: '507f191e810c19729de86101', userId: 'facebook_named_2', username: 'Also Named', messages: [sampleMsg] },
+  ];
+  for (let i = 1; i <= 10; i++) {
+    docs.push({
+      _id: `507f191e810c19729de862${String(i).padStart(2, '0')}`,
+      userId: `facebook_user_${i}`,
+      username: i % 2 === 0 ? 'مستخدم فيسبوك' : '',
+      messages: [sampleMsg],
+    });
+  }
+  stubFetchMessagesQuery(docs, docs.length);
+
+  Conversation.findByIdAndUpdate = () => {
+    throw new Error('GET /api/messages/:botId must batch writes via bulkWrite, not findByIdAndUpdate');
+  };
+
+  const bulkWriteCalls = [];
+  Conversation.bulkWrite = async (ops, opts) => {
+    bulkWriteCalls.push({ ops, opts });
+    return { modifiedCount: ops.length };
+  };
+
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const lookedUpUrls = [];
+  axios.get = async (url) => {
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    lookedUpUrls.push(url);
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    inFlight -= 1;
+    const id = url.split('/').pop();
+    return { data: { name: `Resolved ${id}` } };
+  };
+
+  const res = await supertest(app)
+    .get(`/api/messages/${OTHER_BOT_ID}?type=facebook&page=1&limit=20`)
+    .set('Authorization', `Bearer ${ownerToken()}`);
+
+  assert.equal(res.status, 200);
+  // Exact top-level response shape preserved
+  assert.deepEqual(
+    Object.keys(res.body).sort(),
+    ['conversations', 'currentPage', 'totalConversations', 'totalPages']
+  );
+  assert.equal(res.body.totalConversations, 12);
+  assert.equal(res.body.currentPage, 1);
+  assert.equal(res.body.totalPages, 1);
+  assert.equal(res.body.conversations.length, 12);
+
+  // Lookups capped and concurrency bounded
+  assert.equal(lookedUpUrls.length, ENRICH_MAX_PER_REQUEST, 'lookups must be capped per request');
+  assert.ok(maxInFlight <= ENRICH_CONCURRENCY, `concurrency ${maxInFlight} must not exceed ${ENRICH_CONCURRENCY}`);
+  assert.ok(maxInFlight >= 2, 'lookups should run concurrently up to the concurrency limit');
+
+  // Single batched bulkWrite, touching only username (never lastMessageAt)
+  assert.equal(bulkWriteCalls.length, 1, 'all resolved usernames must be persisted in one bulkWrite');
+  assert.equal(bulkWriteCalls[0].ops.length, ENRICH_MAX_PER_REQUEST);
+  for (const op of bulkWriteCalls[0].ops) {
+    assert.ok(op.updateOne, 'each bulk op must be updateOne');
+    assert.deepEqual(Object.keys(op.updateOne.update.$set), ['username']);
+  }
+
+  // Already-named conversations untouched; first ENRICH_MAX_PER_REQUEST unnamed enriched; remainder keep fallback
+  assert.equal(res.body.conversations[0].username, 'Already Named');
+  assert.equal(res.body.conversations[1].username, 'Also Named');
+  for (let i = 0; i < ENRICH_MAX_PER_REQUEST; i++) {
+    const conv = res.body.conversations[2 + i];
+    assert.equal(conv.username, `Resolved user_${i + 1}`);
+    assert.deepEqual(Object.keys(conv).sort(), ['_id', 'messages', 'userId', 'username']);
+  }
+  for (let i = ENRICH_MAX_PER_REQUEST; i < 10; i++) {
+    const conv = res.body.conversations[2 + i];
+    const expectedFallback = (i + 1) % 2 === 0 ? 'مستخدم فيسبوك' : `facebook_user_${i + 1}`;
+    assert.equal(conv.username, expectedFallback);
+    assert.equal(conv.lastMessageAt, undefined);
+  }
+});
+
+test('GET /api/messages/:botId cools down failed and placeholder lookups and retries after TTL expires', async () => {
+  const { ENRICH_FAILURE_COOLDOWN_MS } = messagesRoutes._usernameEnrichment;
+  stubAuthenticatedUser(fakeUserDoc());
+  Bot.findOne = async () => ({
+    _id: OTHER_BOT_ID,
+    userId: OWNER_ID,
+    facebookApiKey: 'fb-test-token',
+  });
+
+  let fakeNow = 1_700_000_000_000;
+  Date.now = () => fakeNow;
+
+  const docs = [];
+  for (let i = 1; i <= 7; i++) {
+    docs.push({
+      _id: `507f191e810c19729de863${String(i).padStart(2, '0')}`,
+      userId: `facebook_u${i}`,
+      username: 'مستخدم فيسبوك',
+      messages: [{ role: 'user', content: `msg ${i}`, timestamp: '2026-12-16T12:00:00.000Z' }],
+    });
+  }
+  stubFetchMessagesQuery(docs, docs.length);
+
+  Conversation.findByIdAndUpdate = () => {
+    throw new Error('findByIdAndUpdate must not be called');
+  };
+
+  const bulkWriteCalls = [];
+  Conversation.bulkWrite = async (ops) => {
+    bulkWriteCalls.push(ops);
+    // Reflect persisted usernames into our in-memory stub docs
+    for (const op of ops) {
+      const target = docs.find((d) => d._id === op.updateOne.filter._id);
+      if (target) target.username = op.updateOne.update.$set.username;
+    }
+    return { modifiedCount: ops.length };
+  };
+
+  let recoverFirst = false;
+  const lookedUpIds = [];
+  axios.get = async (url) => {
+    const id = url.split('/').pop();
+    lookedUpIds.push(id);
+    if (id === 'u1') {
+      if (recoverFirst) return { data: { name: 'Recovered User 1' } };
+      const err = new Error('Graph 500');
+      err.response = { status: 500, data: { error: { code: 2 } } };
+      throw err;
+    }
+    if (id === 'u2') {
+      return { data: { error: { code: 100, message: 'Unsupported get request' } } };
+    }
+    if (id === 'u3') {
+      return { data: { name: 'مستخدم فيسبوك' } };
+    }
+    return { data: { name: `Name ${id}` } };
+  };
+
+  // Call 1: u1 (throws), u2 (Graph error), u3 (same placeholder) fail/cool down; u4, u5 succeed
+  const res1 = await supertest(app)
+    .get(`/api/messages/${OTHER_BOT_ID}?type=facebook`)
+    .set('Authorization', `Bearer ${ownerToken()}`);
+  assert.equal(res1.status, 200);
+  assert.deepEqual(lookedUpIds, ['u1', 'u2', 'u3', 'u4', 'u5']);
+  assert.equal(bulkWriteCalls.length, 1);
+  assert.deepEqual(
+    bulkWriteCalls[0].map((op) => op.updateOne.update.$set.username),
+    ['Name u4', 'Name u5']
+  );
+  assert.equal(res1.body.conversations[0].username, 'مستخدم فيسبوك');
+  assert.equal(res1.body.conversations[3].username, 'Name u4');
+  assert.equal(res1.body.conversations[4].username, 'Name u5');
+
+  // Call 2 (1 minute later, within cooldown): u1..u3 are skipped, u6..u7 are enriched
+  lookedUpIds.length = 0;
+  bulkWriteCalls.length = 0;
+  fakeNow += 60_000;
+  const res2 = await supertest(app)
+    .get(`/api/messages/${OTHER_BOT_ID}?type=facebook`)
+    .set('Authorization', `Bearer ${ownerToken()}`);
+  assert.equal(res2.status, 200);
+  assert.deepEqual(lookedUpIds, ['u6', 'u7']);
+  assert.equal(bulkWriteCalls.length, 1);
+  assert.deepEqual(
+    bulkWriteCalls[0].map((op) => op.updateOne.update.$set.username),
+    ['Name u6', 'Name u7']
+  );
+
+  // Call 3 (2 minutes later, still within cooldown): zero lookups, zero writes
+  lookedUpIds.length = 0;
+  bulkWriteCalls.length = 0;
+  fakeNow += 60_000;
+  const res3 = await supertest(app)
+    .get(`/api/messages/${OTHER_BOT_ID}?type=facebook`)
+    .set('Authorization', `Bearer ${ownerToken()}`);
+  assert.equal(res3.status, 200);
+  assert.deepEqual(lookedUpIds, []);
+  assert.equal(bulkWriteCalls.length, 0);
+
+  // Call 4 (after cooldown TTL expires): u1..u3 are retried; u1 recovers
+  lookedUpIds.length = 0;
+  bulkWriteCalls.length = 0;
+  recoverFirst = true;
+  fakeNow += ENRICH_FAILURE_COOLDOWN_MS + 1;
+  const res4 = await supertest(app)
+    .get(`/api/messages/${OTHER_BOT_ID}?type=facebook`)
+    .set('Authorization', `Bearer ${ownerToken()}`);
+  assert.equal(res4.status, 200);
+  assert.deepEqual(lookedUpIds, ['u1', 'u2', 'u3']);
+  assert.equal(bulkWriteCalls.length, 1);
+  assert.equal(bulkWriteCalls[0].length, 1);
+  assert.equal(res4.body.conversations[0].username, 'Recovered User 1');
+});
+
+test('username failure cooldown map stays bounded and self-expiring in memory', () => {
+  const {
+    ENRICH_COOLDOWN_MAX_ENTRIES,
+    cooldownMap,
+    recordFailureCooldown,
+    isInFailureCooldown,
+  } = messagesRoutes._usernameEnrichment;
+
+  const baseNow = 1_700_000_000_000;
+  for (let i = 0; i < ENRICH_COOLDOWN_MAX_ENTRIES + 50; i++) {
+    recordFailureCooldown(`bot:facebook:conv_${i}`, baseNow + i, 1000);
+  }
+  assert.equal(cooldownMap.size, ENRICH_COOLDOWN_MAX_ENTRIES);
+  // Oldest entries were evicted
+  assert.equal(isInFailureCooldown('bot:facebook:conv_0', baseNow + 500), false);
+  // Newest entry is active before TTL and self-expires after TTL
+  const newestKey = `bot:facebook:conv_${ENRICH_COOLDOWN_MAX_ENTRIES + 49}`;
+  assert.equal(isInFailureCooldown(newestKey, baseNow + ENRICH_COOLDOWN_MAX_ENTRIES + 50), true);
+  assert.equal(isInFailureCooldown(newestKey, baseNow + ENRICH_COOLDOWN_MAX_ENTRIES + 2000), false);
+  assert.equal(cooldownMap.has(newestKey), false, 'expired entry must be removed on read');
 });
 
 test('public chat link lookup rejects a malformed bot id with 400 before any lookup', async () => {
