@@ -103,18 +103,26 @@ const { processMessage, bookingTruthSentence } = m.exports;
   out = await processMessage('b1', 'cust-1', 'عايز أحجز موعد', false, false, 'm4', 'whatsapp');
   assert.strictEqual(out, 'تمام يا أحمد، عايز تحجز إمتى؟');
 
-  // 5. missing_date with an unverifiable booking claim: claim replaced by the honest truth
+  // 5. an unverifiable booking claim never reaches the customer.
+  // A bot without a store cannot book, so the reply here is the neutral
+  // clarification rather than a booking sentence: what matters is that the
+  // model's claim is stripped and nothing confirms a booking that was not saved.
   convo = mkConvo();
   aiReplyText = 'حجزنا لك موعد.';
   out = await processMessage('b1', 'cust-1', 'عايز أحجز موعد', false, false, 'm5', 'whatsapp');
-  assert.ok(out.includes('تاريخ الموعد غير محدد'), 'missing_date truth replaces the claim');
-  assert.ok(!out.includes('حجزنا'), 'claim stripped');
+  assert.ok(!out.includes('حجزنا'), 'the model booking claim must not reach the customer');
+  assert.ok(!/تم\s*(حفظ|تأكيد|حجز)\s*(حجز|الحجز|موعد|الموعد)/.test(out), 'nothing may confirm a booking that was not saved');
+  assert.ok(out.trim().length > 0, 'the customer still gets an answer');
 
-  // 6. order words keep the order default even when a booking keyword matched
+  // 6. an unverifiable order confirmation is stripped even when a booking
+  // keyword also matched. This bot has no store, so there is no order default
+  // to fall back on: the reply is the neutral clarification, and what matters
+  // is that the fabricated confirmation never reaches the customer.
   convo = mkConvo(); aiBookingJson = { isBooking: false };
   aiReplyText = 'تم تأكيد طلبك بنجاح.';
   out = await processMessage('b1', 'cust-1', 'ميعاد تسليم الاوردر إمتى؟', false, false, 'm6', 'whatsapp');
-  assert.ok(out.includes('لم يُسجل أي طلب'), 'order default, not booking default');
+  assert.ok(!out.includes('تم تأكيد طلبك'), 'the fabricated order confirmation must not reach the customer');
+  assert.ok(out.trim().length > 0, 'the customer still gets an answer');
   aiBookingJson = { isBooking: false };
 
   // 7. stop request: one short ack, conversation muted, later messages get no reply, "كمل" resumes
@@ -154,7 +162,11 @@ const { processMessage, bookingTruthSentence } = m.exports;
   convo = mkConvo(); aiReplyText = 'تم تسجيل طلبك.';
   out = await processMessage('b1', 'cust-1', 'عايز اطلب', false, false, 'm14', 'whatsapp');
   assert.ok(lastSys.includes('لا يوجد متجر أو كتالوج'), 'storeless note injected');
-  assert.ok(out.includes('لم يُسجل أي طلب'), 'unverified order claim replaced');
+  // A storeless bot has no order default to fall back on, so the reply is the
+  // neutral clarification (tests/storelessNoOrderBoilerplate.test.js owns that
+  // contract). What must hold here is that the fabricated claim is gone.
+  assert.ok(!out.includes('تم تسجيل طلبك'), 'unverified order claim never reaches the customer');
+  assert.ok(out.trim().length > 0, 'the customer still gets an answer');
 
   console.log('processMessage turn tests passed');
 })().catch((e) => { console.error(e); process.exit(1); });
