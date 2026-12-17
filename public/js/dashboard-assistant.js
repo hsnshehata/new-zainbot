@@ -3,9 +3,10 @@
 // public/js/dashboard-assistant.js
 // Business Assistant ("مساعد زين") dashboard chunk. Lazy-loaded via
 // dashboard-assets.js on first entry to #page-assistant. Talks only to
-// /api/assistant/* through the injected requestJson (auth header injection
-// lives there). All user-visible strings resolve through the injected t()
-// so the page stays bilingual.
+// /api/assistant/* (prefers SSE streaming via fetch + ReadableStream on
+// /api/assistant/chat/stream with automatic fallback to requestJson on
+// /api/assistant/chat). All user-visible strings resolve through the injected
+// t() so the page stays bilingual.
 
 (function (global) {
   'use strict';
@@ -24,11 +25,34 @@
     const t = deps.t;
     const getLanguage = deps.getLanguage;
     const feedback = deps.feedback || null;
+    const customFetch = typeof deps.fetch === 'function' ? deps.fetch : null;
+    const customGetToken = typeof deps.getToken === 'function' ? deps.getToken : null;
 
     let wired = false;
     let sending = false;
     let activeConversationId = null;
     let latestLinkCode = '';
+
+    function getAuthToken() {
+      if (customGetToken) {
+        try { return customGetToken(); } catch (_ignored) { return null; }
+      }
+      try {
+        if (global.localStorage && typeof global.localStorage.getItem === 'function') {
+          return global.localStorage.getItem('token');
+        }
+      } catch (_ignored) {
+        return null;
+      }
+      return null;
+    }
+
+    function getFetchFn() {
+      if (customFetch) return customFetch;
+      if (typeof global.fetch === 'function') return global.fetch.bind(global);
+      if (typeof fetch === 'function') return fetch;
+      return null;
+    }
 
     function el(id) {
       return global.document.getElementById(id);
@@ -53,25 +77,16 @@
 
     // ---------- rendering ----------
 
-    function renderMessage(role, content, opts = {}) {
-      const container = el('assistantMessages');
-      if (!container) return;
-      const welcome = el('assistantWelcome');
-      if (welcome) welcome.remove();
-      const isUser = role === 'user';
-      const row = global.document.createElement('div');
-      row.style.cssText = 'display:flex; flex-direction:column; gap:4px; align-items:' + (isUser ? 'flex-end' : 'flex-start') + ';';
-      const bubble = global.document.createElement('div');
-      bubble.style.cssText =
-        'max-width:85%; padding:10px 14px; border-radius:14px; font-size:14px; line-height:1.7; white-space:pre-wrap; word-break:break-word;' +
-        (isUser
-          ? 'background:var(--cyan,#06b6d4); color:#04121a;'
-          : 'background:rgba(255,255,255,0.06); border:1px solid var(--border,rgba(255,255,255,0.08)); color:inherit;');
-      bubble.textContent = content;
-      const meta = global.document.createElement('span');
-      meta.style.cssText = 'font-size:11px; color:var(--text-muted);';
-      meta.textContent = isUser ? t('assistant_you') : t('assistant_name');
-      row.appendChild(bubble);
+    function appendBeforeMeta(row, meta, node) {
+      if (meta && typeof row.insertBefore === 'function') {
+        row.insertBefore(node, meta);
+      } else {
+        row.appendChild(node);
+      }
+    }
+
+    function attachAssistantExtras(row, meta, opts) {
+      if (!row || !opts) return;
       if (opts.pendingAction && opts.pendingAction.id) {
         const actionBar = global.document.createElement('div');
         actionBar.style.cssText = 'display:flex; gap:8px; margin-top:4px;';
@@ -105,17 +120,44 @@
         rejectBtn.addEventListener('click', () => decide('reject'));
         actionBar.appendChild(confirmBtn);
         actionBar.appendChild(rejectBtn);
-        row.appendChild(actionBar);
+        appendBeforeMeta(row, meta, actionBar);
       }
       if (opts.fallbackBadge) {
         const badge = global.document.createElement('span');
         badge.style.cssText = 'font-size:10px; color:var(--orange,#f59e0b);';
         badge.textContent = t('assistant_fallback_badge');
-        row.appendChild(badge);
+        appendBeforeMeta(row, meta, badge);
       }
+    }
+
+    function createMessageRow(role, content, opts = {}) {
+      const container = el('assistantMessages');
+      if (!container) return null;
+      const welcome = el('assistantWelcome');
+      if (welcome) welcome.remove();
+      const isUser = role === 'user';
+      const row = global.document.createElement('div');
+      row.style.cssText = 'display:flex; flex-direction:column; gap:4px; align-items:' + (isUser ? 'flex-end' : 'flex-start') + ';';
+      const bubble = global.document.createElement('div');
+      bubble.style.cssText =
+        'max-width:85%; padding:10px 14px; border-radius:14px; font-size:14px; line-height:1.7; white-space:pre-wrap; word-break:break-word;' +
+        (isUser
+          ? 'background:var(--cyan,#06b6d4); color:#04121a;'
+          : 'background:rgba(255,255,255,0.06); border:1px solid var(--border,rgba(255,255,255,0.08)); color:inherit;');
+      bubble.textContent = content;
+      const meta = global.document.createElement('span');
+      meta.style.cssText = 'font-size:11px; color:var(--text-muted);';
+      meta.textContent = isUser ? t('assistant_you') : t('assistant_name');
+      row.appendChild(bubble);
       row.appendChild(meta);
+      attachAssistantExtras(row, meta, opts);
       container.appendChild(row);
       container.scrollTop = container.scrollHeight;
+      return { row, bubble, meta, container };
+    }
+
+    function renderMessage(role, content, opts = {}) {
+      return createMessageRow(role, content, opts);
     }
 
     function renderWelcome() {
@@ -388,12 +430,163 @@
       }
     }
 
+    function parseSseBlock(block) {
+      let eventName = 'message';
+      const dataLines = [];
+      const lines = block.split('\n');
+      for (const line of lines) {
+        if (!line || line.startsWith(':')) continue;
+        const colonIdx = line.indexOf(':');
+        const field = colonIdx === -1 ? line : line.slice(0, colonIdx);
+        let value = colonIdx === -1 ? '' : line.slice(colonIdx + 1);
+        if (value.startsWith(' ')) value = value.slice(1);
+        if (field === 'event') eventName = value;
+        else if (field === 'data') dataLines.push(value);
+      }
+      if (!dataLines.length) return null;
+      return { event: eventName, data: dataLines.join('\n') };
+    }
+
+    async function sendMessageStream(text) {
+      const fetchFn = getFetchFn();
+      if (!fetchFn) {
+        throw new Error('fetch_unavailable');
+      }
+
+      const headers = {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+      };
+      const token = getAuthToken();
+      if (token) {
+        headers.Authorization = 'Bearer ' + token;
+      }
+
+      const response = await fetchFn('/api/assistant/chat/stream', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ message: text, conversationId: activeConversationId || undefined }),
+      });
+
+      const contentType = response && response.headers && typeof response.headers.get === 'function'
+        ? String(response.headers.get('content-type') || '')
+        : '';
+
+      if (
+        !response
+        || !response.ok
+        || !contentType.toLowerCase().includes('text/event-stream')
+        || !response.body
+        || typeof response.body.getReader !== 'function'
+      ) {
+        throw new Error('stream_unavailable');
+      }
+
+      const DecoderCtor = global.TextDecoder || (typeof TextDecoder !== 'undefined' ? TextDecoder : null);
+      if (!DecoderCtor) {
+        throw new Error('text_decoder_unavailable');
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new DecoderCtor('utf-8');
+      let buffer = '';
+      let streamBubble = null;
+      let firstDeltaSeen = false;
+      let accumulatedText = '';
+      let donePayload = null;
+
+      function handleDelta(chunkText) {
+        if (typeof chunkText !== 'string' || !chunkText.length) return;
+        accumulatedText += chunkText;
+        if (!firstDeltaSeen) {
+          firstDeltaSeen = true;
+          const typing = el('assistantTyping');
+          if (typing) typing.hidden = true;
+          streamBubble = createMessageRow('assistant', chunkText);
+        } else if (streamBubble && streamBubble.bubble) {
+          streamBubble.bubble.textContent = accumulatedText;
+          streamBubble.container.scrollTop = streamBubble.container.scrollHeight;
+        }
+      }
+
+      function handleBlock(rawBlock) {
+        const parsed = parseSseBlock(rawBlock);
+        if (!parsed) return;
+        const payload = JSON.parse(parsed.data);
+        if (parsed.event === 'delta') {
+          handleDelta(payload && payload.text);
+        } else if (parsed.event === 'done') {
+          donePayload = payload || {};
+        } else if (parsed.event === 'error') {
+          throw new Error((payload && payload.message) || 'stream_error');
+        }
+      }
+
+      try {
+        while (true) {
+          const step = await reader.read();
+          if (step.value) {
+            buffer += decoder.decode(step.value, { stream: true }).replace(/\r\n/g, '\n');
+          }
+          if (step.done) {
+            buffer += decoder.decode().replace(/\r\n/g, '\n');
+          }
+          let sepIdx;
+          while ((sepIdx = buffer.indexOf('\n\n')) !== -1) {
+            const rawBlock = buffer.slice(0, sepIdx);
+            buffer = buffer.slice(sepIdx + 2);
+            handleBlock(rawBlock);
+          }
+          if (step.done) {
+            if (buffer.trim()) {
+              handleBlock(buffer);
+            }
+            break;
+          }
+        }
+      } catch (err) {
+        if (streamBubble && streamBubble.row && typeof streamBubble.row.remove === 'function') {
+          streamBubble.row.remove();
+        }
+        try { await reader.cancel(); } catch (_ignored) {}
+        throw err;
+      } finally {
+        try { reader.releaseLock(); } catch (_ignored) {}
+      }
+
+      if (!donePayload || !accumulatedText) {
+        if (streamBubble && streamBubble.row && typeof streamBubble.row.remove === 'function') {
+          streamBubble.row.remove();
+        }
+        throw new Error('stream_incomplete');
+      }
+
+      activeConversationId = donePayload.conversationId || activeConversationId;
+      if (streamBubble) {
+        attachAssistantExtras(streamBubble.row, streamBubble.meta, {
+          fallbackBadge: Boolean(donePayload.fallback),
+          pendingAction: donePayload.pendingAction || null,
+        });
+        streamBubble.container.scrollTop = streamBubble.container.scrollHeight;
+      }
+      loadConversations();
+    }
+
     async function sendMessage(text) {
       if (sending) return;
       sending = true;
       setTyping(true);
       renderMessage('user', text);
       try {
+        try {
+          await sendMessageStream(text);
+          return;
+        } catch (_streamError) {
+          // Any stream failure falls back transparently to the JSON route
+          // so the merchant still receives a complete answer.
+          setTyping(true);
+        }
+
         const data = await requestJson('/api/assistant/chat', {
           method: 'POST',
           body: JSON.stringify({ message: text, conversationId: activeConversationId || undefined }),
@@ -529,7 +722,7 @@
       }
     }
 
-    return { init, load };
+    return { init, load, sendMessage };
   }
 
   global.ZainBotAssistant = { create };

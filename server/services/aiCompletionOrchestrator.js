@@ -259,6 +259,10 @@ function createAiCompletionOrchestrator(deps = {}) {
             searchCalls: Number(options.searchCalls || 0),
           });
 
+          if (error?.streamPartial || options?.signal?.aborted) {
+            throw error;
+          }
+
           if (!classification.retryable || attemptInCandidate >= candidate.maxAttempts) {
             break;
           }

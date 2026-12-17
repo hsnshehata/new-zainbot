@@ -26,6 +26,7 @@ const assistantChatLimiter = rateLimit({
 });
 
 router.post('/chat', assistantChatLimiter, assistantController.chat);
+router.post('/chat/stream', assistantChatLimiter, assistantController.chatStream);
 
 router.get('/conversations', assistantController.listConversations);
 router.get('/conversations/:id', assistantController.getConversation);
