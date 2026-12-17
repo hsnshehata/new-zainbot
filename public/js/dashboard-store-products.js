@@ -96,7 +96,7 @@
         var img = safeImg(p.imageUrl || (p.images && p.images[0]));
         var price = p.hasOffer && p.discountedPrice ? p.discountedPrice : p.price;
         return '<div class="glass-card" style="padding:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;">' +
-          (img ? '<img src="' + esc(img) + '" alt="" style="width:56px;height:56px;object-fit:cover;border-radius:8px;">' :
+          (img ? '<img src="' + esc(img) + '" alt="" style="width:56px;height:56px;object-fit:cover;border-radius:8px;" loading="lazy" decoding="async">' :
             '<div style="width:56px;height:56px;border-radius:8px;background:rgba(255,255,255,.06);display:flex;align-items:center;justify-content:center;font-size:11px;">' + esc(T.no_image) + '</div>') +
           '<div style="flex:1;min-width:160px;"><strong>' + esc(p.productName) + '</strong><div style="opacity:.8;font-size:13px;">' +
           esc(price) + ' ' + esc(p.currency) + (catName(catId(p)) ? ' · ' + esc(catName(catId(p))) : '') + (p.hasOffer ? ' · ' + esc(T.offer_tag) : '') + ' · ' + esc(T.stock_label) + ': ' + esc(p.stock) + stockBadge(p) + '</div></div>' +

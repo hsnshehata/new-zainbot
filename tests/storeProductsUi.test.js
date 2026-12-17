@@ -69,4 +69,11 @@ test('products module applies Cloudinary delivery transform at render time only 
   assert.ok(root.innerHTML.includes(`src="${transformedCld}"`));
   assert.ok(root.innerHTML.includes(`src="${imgbb}"`));
   assert.equal(products[0].imageUrl, plainCld, 'stored/fetched product imageUrl must not be mutated');
+
+  const imgs = root.innerHTML.match(/<img\b[^>]*>/g) || [];
+  assert.equal(imgs.length, 3, 'all 3 product thumbnails should render');
+  for (const tag of imgs) {
+    assert.match(tag, /\bloading="lazy"/, 'dashboard product thumbnail must be lazy');
+    assert.match(tag, /\bdecoding="async"/, 'dashboard product thumbnail must decode async');
+  }
 });

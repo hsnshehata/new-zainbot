@@ -88,3 +88,50 @@ test('storefront loader wires cloudinary-delivery.js before storefront-safe.js',
   assert.match(landingHtml, /\/js\/cloudinary-delivery\.js\?v=/);
   assert.ok(landingJs.indexOf('/js/cloudinary-delivery.js') < landingJs.indexOf('/js/storefront-safe.js'));
 });
+
+test('layout1 and layout2 lazy-load below-the-fold images and keep above-the-fold hero images eager', () => {
+  for (const file of ['layout1.js', 'layout2.js']) {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'public/js', file), 'utf8');
+
+    // Cart item + product card images match layout3.js: loading="lazy" decoding="async".
+    const productImgMatches = src.match(/<img src="\$\{S\.img\(p\.imageUrl,'\/icons\/icon-512\.png'\)\}" alt="\$\{S\.esc\(p\.productName\)\}" loading="lazy" decoding="async">/g) || [];
+    assert.equal(productImgMatches.length, 2, `${file}: cart item and productCard images must be lazy + async`);
+
+    // Product detail gallery thumbs match layout3.js: loading="lazy" decoding="async".
+    assert.match(
+      src,
+      /<button data-idx="\$\{i\}"><img src="\$\{S\.img\(src\)\}" alt="\$\{S\.esc\(p\.productName\)\} - صورة \$\{i\+1\}" loading="lazy" decoding="async"><\/button>/,
+      `${file}: detail gallery thumbnails must be lazy + async`
+    );
+
+    // Footer logo is below the fold: loading="lazy" decoding="async".
+    assert.match(
+      src,
+      /<img src="\$\{S\.img\(store\.storeLogoUrl\)\}" alt="\$\{S\.esc\(store\.storeName\)\}" style="width:72px;height:72px;" loading="lazy" decoding="async">/,
+      `${file}: footer logo must be lazy + async`
+    );
+
+    // Above-the-fold header logo, hero banner, modal main image, and fixed support button stay eager (no loading="lazy").
+    const headerBlock = src.match(/function renderHeader[\s\S]*?^  \}/m)[0];
+    assert.match(headerBlock, /<img src="\$\{S\.img\(store\.storeLogoUrl\)\}" alt="\$\{S\.esc\(store\.storeName\)\}">/, `${file}: header logo must remain eager`);
+    assert.doesNotMatch(headerBlock, /loading="lazy"/, `${file}: header logo must remain eager`);
+
+    const bannerBlock = src.match(/function renderBanner[\s\S]*?^  \}/m)[0];
+    assert.match(bannerBlock, /<img class="banner-img" src="\$\{S\.img\(b\.imageUrl\)\}" alt="بنر">/, `${file}: hero banner must remain eager`);
+    assert.doesNotMatch(bannerBlock, /loading="lazy"/, `${file}: hero banner must not be lazy`);
+
+    assert.match(
+      src,
+      /<div class="main"><img src="\$\{S\.img\(images\[0\],'\/icons\/icon-512\.png'\)\}" alt="\$\{S\.esc\(p\.productName\)\}" decoding="async"><\/div>/,
+      `${file}: product detail main image must decode async without lazy`
+    );
+
+    const supportBlock = src.match(/function mountSupportWidget[\s\S]*?^  \}/m)[0];
+    assert.match(supportBlock, /<img id="supportButton"/, `${file}: fixed support button must exist`);
+    assert.doesNotMatch(supportBlock, /loading="lazy"/, `${file}: fixed support button must remain eager`);
+
+    // Exactly 4 of the 8 <img> sites get loading="lazy" (cart item, product card, footer logo, gallery thumbs).
+    assert.equal((src.match(/<img\b/g) || []).length, 8, `${file}: expected 8 img sites`);
+    assert.equal((src.match(/loading="lazy"/g) || []).length, 4, `${file}: expected 4 lazy img sites`);
+  }
+});
