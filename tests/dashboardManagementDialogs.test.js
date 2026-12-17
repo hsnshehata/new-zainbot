@@ -68,7 +68,10 @@ test('agent permissions, tier limits and payload shape are untouched', () => {
   assert.match(dashboardScript, /apiFetch\(id \? `\/api\/bots\/\$\{id\}` : '\/api\/bots', \{ method: id \? 'PUT' : 'POST'/);
   assert.match(dashboardScript, /agentSkills: selectedSkills,/);
   // Failure path still alerts without closing.
-  assert.match(dashboardScript, /return alert\(result\?\.message \|\| \(translations\[currentLanguage\] \|\| translations\.en\)\.agent_save_failed\)/);
+  // The failure path shows the inline error box, then alerts the same message and
+  // returns before closeAgentDialog(), so the dialog stays open with the draft.
+  assert.match(dashboardScript, /const msg = result\?\.message \|\| \(translations\[currentLanguage\] \|\| translations\.en\)\.agent_save_failed;/);
+  assert.match(dashboardScript, /return alert\(msg\);/);
 });
 
 test('no delayed agent path refocuses a closed dialog', () => {
