@@ -74,9 +74,11 @@ function createAssistantService(deps = {}) {
    * @param {string} input.userId - authenticated owner's id (never from body)
    * @param {string} input.question
    * @param {Array}  [input.history] - prior [{role, content}] turns, trimmed
+   * @param {Function} [input.onDelta] - optional callback(chunkText) for real provider streaming
+   * @param {AbortSignal} [input.signal] - optional abort signal for streaming cancellation
    * @returns {Promise<{answer: string, usedTools: string[], fallback: boolean, language: string}>}
    */
-  async function answer({ userId, question, history = [] }) {
+  async function answer({ userId, question, history = [], onDelta, signal }) {
     const language = detectLanguage(question);
     const scope = await loadTenantScope(userId);
     const ctx = { now: new Date(), ...scope };
@@ -84,11 +86,23 @@ function createAssistantService(deps = {}) {
     const results = await dataTools.runTools(selected, ctx);
     const usedTools = selected.map((tool) => tool.id);
 
+    let emittedAny = false;
+    const emitDelta = typeof onDelta === 'function'
+      ? (chunk) => {
+        if (typeof chunk === 'string' && chunk.length > 0) {
+          emittedAny = true;
+          onDelta(chunk);
+        }
+      }
+      : null;
+
     const keyAvailable = await hasAiKey({ userId });
     if (!keyAvailable || typeof complete !== 'function') {
       const body = dataTools.renderFallback(selected, results, language);
+      const fallbackText = body || CAPABILITIES_HINT[language];
+      if (emitDelta && fallbackText) emitDelta(fallbackText);
       return {
-        answer: body || CAPABILITIES_HINT[language],
+        answer: fallbackText,
         usedTools,
         fallback: true,
         language,
@@ -117,20 +131,31 @@ function createAssistantService(deps = {}) {
     ];
 
     try {
-      const response = await complete({ messages, userId });
+      const completeArgs = { messages, userId };
+      if (emitDelta) completeArgs.onDelta = emitDelta;
+      if (signal) completeArgs.signal = signal;
+      const response = await complete(completeArgs);
       const text = response?.choices?.[0]?.message?.content?.trim();
       if (!text) {
         throw new Error('empty_completion');
       }
+      if (emitDelta && !emittedAny) {
+        emitDelta(text);
+      }
       return { answer: text, usedTools, fallback: false, language };
     } catch (error) {
+      if (emittedAny || error?.streamPartial || signal?.aborted) {
+        throw error;
+      }
       log.warn('assistant_completion_failed_falling_back', {
         error: error.message,
         usedTools,
       });
       const body = dataTools.renderFallback(selected, results, language);
+      const fallbackText = body || CAPABILITIES_HINT[language];
+      if (emitDelta && fallbackText) emitDelta(fallbackText);
       return {
-        answer: body || CAPABILITIES_HINT[language],
+        answer: fallbackText,
         usedTools,
         fallback: true,
         language,

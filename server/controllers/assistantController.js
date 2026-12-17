@@ -36,7 +36,7 @@ const { reserveAssistantMessage } = require('../services/freePlanLimits');
 const logger = require('../logger');
 const { createAssistantService } = require('../services/assistantService');
 const { createAssistantDataTools } = require('../services/assistantDataTools');
-const { getAiCompletion } = require('../services/aiFailover');
+const { getAiCompletion, getAiCompletionStream } = require('../services/aiFailover');
 const { createAiKeyResolver } = require('../services/aiKeyResolver');
 const {
   isAssistantWriteToolsEnabled,
@@ -91,8 +91,11 @@ const assistantService = createAssistantService({
   models: { Store, Bot, Sale, Expense, Order, ChatOrder, Booking, Product, Customer, Conversation },
   dataTools,
   hasAiKey: ownerHasAiKey,
-  complete: async ({ messages, userId }) => {
+  complete: async ({ messages, userId, onDelta, signal }) => {
     const bot = await findKeyBot(userId);
+    if (typeof onDelta === 'function' && typeof getAiCompletionStream === 'function') {
+      return getAiCompletionStream({ messages, max_tokens: 900, onDelta, signal }, bot);
+    }
     return getAiCompletion({ messages, max_tokens: 900 }, bot);
   },
 });
@@ -206,55 +209,106 @@ async function saveConversationTurn(conversation, userMessage, assistantReply) {
   await conversation.save();
 }
 
-async function chat(req, res, next) {
-  try {
-    const userId = req.user.userId;
-    const actorUserId = req.user.actorUserId || userId;
-    const message = readMessage(req.body);
-    {
-      const quota = await reserveAssistantMessage(User, { _id: userId, role: req.user.role, subscriptionTier: req.user.subscriptionTier });
-      if (!quota.allowed) {
-        return res.status(429).json({ success: false, error: quota.error, kind: quota.kind, limit: quota.limit, message: quota.message });
+async function prepareChatTurn(req) {
+  const userId = req.user.userId;
+  const actorUserId = req.user.actorUserId || userId;
+  const message = readMessage(req.body);
+  {
+    const quota = await reserveAssistantMessage(User, { _id: userId, role: req.user.role, subscriptionTier: req.user.subscriptionTier });
+    if (!quota.allowed) {
+      return {
+        quotaExceeded: {
+          status: 429,
+          body: {
+            success: false,
+            error: quota.error,
+            kind: quota.kind,
+            limit: quota.limit,
+            message: quota.message,
+          },
+        },
+      };
+    }
+  }
+  const conversationId = req.body?.conversationId;
+  const language = detectMessageLanguage(message);
+
+  let conversation = null;
+  if (conversationId) {
+    if (!isValidObjectId(conversationId)) {
+      throw new AppError('محادثة غير صالحة / Invalid conversation', 400, 'AssistantConversationInvalid');
+    }
+    // Ownership check is part of the query itself.
+    conversation = await AssistantConversation.findOne({ _id: conversationId, user: userId });
+    if (!conversation) {
+      throw new AppError('المحادثة غير موجودة / Conversation not found', 404, 'AssistantConversationNotFound');
+    }
+  } else {
+    conversation = new AssistantConversation({
+      user: userId,
+      title: message.slice(0, 60),
+      messages: [],
+    });
+  }
+
+  const history = conversation.messages.map((turn) => ({ role: turn.role, content: turn.content }));
+  return {
+    userId,
+    actorUserId,
+    message,
+    conversationId,
+    language,
+    conversation,
+    history,
+  };
+}
+
+/**
+ * Produces the assistant's reply text and response payload for a validated
+ * chat turn. When `onDelta` is provided, incremental text chunks are reported
+ * as they arrive from the streaming provider (or once for deterministic /
+ * pending-action replies that do not invoke a streaming model).
+ */
+async function produceAssistantReply({
+  userId,
+  actorUserId,
+  message,
+  conversationId,
+  language,
+  conversation,
+  history,
+  writeAction,
+  onDelta,
+  signal,
+}) {
+  let emittedAnyDelta = false;
+  const emitDelta = typeof onDelta === 'function'
+    ? (text) => {
+      if (typeof text === 'string' && text.length > 0) {
+        emittedAnyDelta = true;
+        onDelta(text);
       }
     }
-    const conversationId = req.body?.conversationId;
-    const language = detectMessageLanguage(message);
+    : null;
 
-    let conversation = null;
-    if (conversationId) {
-      if (!isValidObjectId(conversationId)) {
-        throw new AppError('محادثة غير صالحة / Invalid conversation', 400, 'AssistantConversationInvalid');
-      }
-      // Ownership check is part of the query itself.
-      conversation = await AssistantConversation.findOne({ _id: conversationId, user: userId });
-      if (!conversation) {
-        throw new AppError('المحادثة غير موجودة / Conversation not found', 404, 'AssistantConversationNotFound');
-      }
-    } else {
-      conversation = new AssistantConversation({
-        user: userId,
-        title: message.slice(0, 60),
-        messages: [],
-      });
-    }
+  const dbConnected = mongoose.connection && mongoose.connection.readyState === 1;
 
-    const history = conversation.messages.map((turn) => ({ role: turn.role, content: turn.content }));
-    const dbConnected = mongoose.connection && mongoose.connection.readyState === 1;
+  // 1. Check active pending write action for this dashboard conversation (when DB is live)
+  if (dbConnected && conversationId) {
+    const { pendingAction, expiredAction } = await pendingActionService.findActivePendingAction({
+      merchantUserId: userId,
+      channel: 'dashboard_assistant',
+      conversationId: conversation._id,
+    });
 
-    // 1. Check active pending write action for this dashboard conversation (when DB is live)
-    if (dbConnected && conversationId) {
-      const { pendingAction, expiredAction } = await pendingActionService.findActivePendingAction({
-        merchantUserId: userId,
-        channel: 'dashboard_assistant',
-        conversationId: conversation._id,
-      });
-
-      if (expiredAction && !pendingAction) {
-        const parsedExpired = pendingActionService.parseDecisionMessage(message);
-        if (parsedExpired.decision === 'confirm') {
-          const expiredReply = 'انتهت صلاحية الإجراء المقترح (5 دقائق) ولم يُنفّذ شيء.';
-          await saveConversationTurn(conversation, message, expiredReply);
-          return res.json({
+    if (expiredAction && !pendingAction) {
+      const parsedExpired = pendingActionService.parseDecisionMessage(message);
+      if (parsedExpired.decision === 'confirm') {
+        const expiredReply = 'انتهت صلاحية الإجراء المقترح (5 دقائق) ولم يُنفّذ شيء.';
+        if (emitDelta) emitDelta(expiredReply);
+        return {
+          reply: expiredReply,
+          payload: {
             success: true,
             conversationId: String(conversation._id),
             reply: expiredReply,
@@ -262,22 +316,25 @@ async function chat(req, res, next) {
             fallback: false,
             language,
             actionResult: { ok: false, status: 'expired', errorCode: 'PENDING_ACTION_EXPIRED' },
-          });
-        }
+          },
+        };
       }
+    }
 
-      if (pendingAction) {
-        const parsed = pendingActionService.parseDecisionMessage(message, pendingAction.actionCode);
-        if (parsed.decision === 'confirm') {
-          const confirmed = await pendingActionService.confirmAction({
-            pendingActionId: pendingAction._id,
-            merchantUserId: userId,
-            actorUserId,
-            channel: 'dashboard_assistant',
-            actionCode: parsed.actionCode,
-          });
-          await saveConversationTurn(conversation, message, confirmed.message);
-          return res.json({
+    if (pendingAction) {
+      const parsed = pendingActionService.parseDecisionMessage(message, pendingAction.actionCode);
+      if (parsed.decision === 'confirm') {
+        const confirmed = await pendingActionService.confirmAction({
+          pendingActionId: pendingAction._id,
+          merchantUserId: userId,
+          actorUserId,
+          channel: 'dashboard_assistant',
+          actionCode: parsed.actionCode,
+        });
+        if (emitDelta) emitDelta(confirmed.message);
+        return {
+          reply: confirmed.message,
+          payload: {
             success: true,
             conversationId: String(conversation._id),
             reply: confirmed.message,
@@ -285,18 +342,21 @@ async function chat(req, res, next) {
             fallback: false,
             language,
             actionResult: confirmed,
-          });
-        }
+          },
+        };
+      }
 
-        if (parsed.decision === 'reject') {
-          const rejected = await pendingActionService.rejectAction({
-            pendingActionId: pendingAction._id,
-            merchantUserId: userId,
-            actorUserId,
-            channel: 'dashboard_assistant',
-          });
-          await saveConversationTurn(conversation, message, rejected.message);
-          return res.json({
+      if (parsed.decision === 'reject') {
+        const rejected = await pendingActionService.rejectAction({
+          pendingActionId: pendingAction._id,
+          merchantUserId: userId,
+          actorUserId,
+          channel: 'dashboard_assistant',
+        });
+        if (emitDelta) emitDelta(rejected.message);
+        return {
+          reply: rejected.message,
+          payload: {
             success: true,
             conversationId: String(conversation._id),
             reply: rejected.message,
@@ -304,20 +364,23 @@ async function chat(req, res, next) {
             fallback: false,
             language,
             actionResult: rejected,
-          });
-        }
+          },
+        };
+      }
 
-        // Code mismatch or ambiguous text: neither execute nor cancel; re-show pending card
-        const remainingMinutes = Math.max(
-          1,
-          Math.ceil((new Date(pendingAction.expiresAt).getTime() - Date.now()) / 60000)
-        );
-        const prefix = parsed.decision === 'code_mismatch'
-          ? '⚠️ رمز التأكيد غير مطابق للإجراء المعلّق. لم يتم تنفيذ أو إلغاء أي شيء.\n\n'
-          : `⏳ يوجد إجراء معلّق بانتظار قرارك (المتبقي ~${remainingMinutes} دقيقة). لم يتم تنفيذه أو إلغاؤه:\n\n`;
-        const repromptReply = `${prefix}${pendingAction.summaryText}`;
-        await saveConversationTurn(conversation, message, repromptReply);
-        return res.json({
+      // Code mismatch or ambiguous text: neither execute nor cancel; re-show pending card
+      const remainingMinutes = Math.max(
+        1,
+        Math.ceil((new Date(pendingAction.expiresAt).getTime() - Date.now()) / 60000)
+      );
+      const prefix = parsed.decision === 'code_mismatch'
+        ? '⚠️ رمز التأكيد غير مطابق للإجراء المعلّق. لم يتم تنفيذ أو إلغاء أي شيء.\n\n'
+        : `⏳ يوجد إجراء معلّق بانتظار قرارك (المتبقي ~${remainingMinutes} دقيقة). لم يتم تنفيذه أو إلغاؤه:\n\n`;
+      const repromptReply = `${prefix}${pendingAction.summaryText}`;
+      if (emitDelta) emitDelta(repromptReply);
+      return {
+        reply: repromptReply,
+        payload: {
           success: true,
           conversationId: String(conversation._id),
           reply: repromptReply,
@@ -325,39 +388,42 @@ async function chat(req, res, next) {
           fallback: false,
           language,
           pendingAction: serializePendingAction(pendingAction),
-        });
-      }
+        },
+      };
     }
+  }
 
-    // 2. Check for write-tool intent (explicit writeAction payload or natural-language trigger)
-    const explicitTool = req.body?.writeAction?.toolName;
-    const detectedTool = (explicitTool && assistantWriteTools.TOOL_NAMES.includes(explicitTool))
-      ? explicitTool
-      : assistantWriteTools.detectWriteToolIntent(message);
+  // 2. Check for write-tool intent (explicit writeAction payload or natural-language trigger)
+  const explicitTool = writeAction?.toolName;
+  const detectedTool = (explicitTool && assistantWriteTools.TOOL_NAMES.includes(explicitTool))
+    ? explicitTool
+    : assistantWriteTools.detectWriteToolIntent(message);
 
-    if (detectedTool) {
-      const candidateArgs = (req.body?.writeAction?.args && typeof req.body.writeAction.args === 'object')
-        ? req.body.writeAction.args
-        : await extractWriteArgsWithOptionalAi({
-          userId,
-          toolName: detectedTool,
-          message,
-          history,
-        });
-
-      const proposed = await pendingActionService.proposeAction({
-        merchantUserId: userId,
-        actorUserId,
-        channel: 'dashboard_assistant',
+  if (detectedTool) {
+    const candidateArgs = (writeAction?.args && typeof writeAction.args === 'object')
+      ? writeAction.args
+      : await extractWriteArgsWithOptionalAi({
+        userId,
         toolName: detectedTool,
-        args: candidateArgs,
-        conversationId: conversation._id,
+        message,
+        history,
       });
 
-      const replyText = proposed.ok ? proposed.summaryText : proposed.message;
-      await saveConversationTurn(conversation, message, replyText);
+    const proposed = await pendingActionService.proposeAction({
+      merchantUserId: userId,
+      actorUserId,
+      channel: 'dashboard_assistant',
+      toolName: detectedTool,
+      args: candidateArgs,
+      conversationId: conversation._id,
+    });
 
-      return res.json({
+    const replyText = proposed.ok ? proposed.summaryText : proposed.message;
+    if (emitDelta) emitDelta(replyText);
+
+    return {
+      reply: replyText,
+      payload: {
         success: true,
         conversationId: String(conversation._id),
         reply: replyText,
@@ -368,23 +434,134 @@ async function chat(req, res, next) {
         writeToolDenied: Boolean(proposed.denied),
         errorCode: proposed.ok ? undefined : proposed.errorCode,
         candidates: proposed.candidates,
-      });
-    }
+      },
+    };
+  }
 
-    // 3. Read-only flow (completely unchanged when no write intent is detected)
-    const result = await assistantService.answer({ userId, question: message, history });
-    await saveConversationTurn(conversation, message, result.answer);
+  // 3. Read-only flow (completely unchanged when no write intent is detected)
+  const answerArgs = { userId, question: message, history };
+  if (emitDelta) answerArgs.onDelta = emitDelta;
+  if (signal) answerArgs.signal = signal;
+  const result = await assistantService.answer(answerArgs);
+  if (emitDelta && !emittedAnyDelta && result.answer) {
+    emitDelta(result.answer);
+  }
 
-    return res.json({
+  return {
+    reply: result.answer,
+    payload: {
       success: true,
       conversationId: String(conversation._id),
       reply: result.answer,
       usedTools: result.usedTools,
       fallback: result.fallback,
       language: result.language,
+    },
+  };
+}
+
+function writeSseEvent(res, eventName, data) {
+  if (res.writableEnded || res.destroyed) return;
+  res.write(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`);
+  if (typeof res.flush === 'function') {
+    res.flush();
+  }
+}
+
+async function chat(req, res, next) {
+  try {
+    const prepared = await prepareChatTurn(req);
+    if (prepared.quotaExceeded) {
+      return res.status(prepared.quotaExceeded.status).json(prepared.quotaExceeded.body);
+    }
+
+    const { reply, payload } = await produceAssistantReply({
+      ...prepared,
+      writeAction: req.body?.writeAction,
     });
+    await saveConversationTurn(prepared.conversation, prepared.message, reply);
+
+    return res.json(payload);
   } catch (error) {
     return next(error);
+  }
+}
+
+async function chatStream(req, res, next) {
+  let streamStarted = false;
+  try {
+    const prepared = await prepareChatTurn(req);
+    if (prepared.quotaExceeded) {
+      return res.status(prepared.quotaExceeded.status).json(prepared.quotaExceeded.body);
+    }
+
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    if (typeof res.flushHeaders === 'function') {
+      res.flushHeaders();
+    }
+    streamStarted = true;
+
+    const abortController = new AbortController();
+    let clientClosed = false;
+    const onResClose = () => {
+      if (!res.writableEnded) {
+        clientClosed = true;
+        abortController.abort();
+      }
+    };
+    if (typeof res.on === 'function') {
+      res.on('close', onResClose);
+    }
+
+    try {
+      const { reply, payload } = await produceAssistantReply({
+        ...prepared,
+        writeAction: req.body?.writeAction,
+        signal: abortController.signal,
+        onDelta: (text) => {
+          if (clientClosed) return;
+          writeSseEvent(res, 'delta', { text });
+        },
+      });
+
+      if (clientClosed || res.writableEnded || res.destroyed) {
+        return;
+      }
+
+      await saveConversationTurn(prepared.conversation, prepared.message, reply);
+
+      writeSseEvent(res, 'done', {
+        conversationId: payload.conversationId,
+        fallback: Boolean(payload.fallback),
+        pendingAction: payload.pendingAction || null,
+      });
+      res.end();
+    } finally {
+      if (typeof res.off === 'function') {
+        res.off('close', onResClose);
+      } else if (typeof res.removeListener === 'function') {
+        res.removeListener('close', onResClose);
+      }
+    }
+  } catch (error) {
+    if (!streamStarted) {
+      return next(error);
+    }
+    if (!res.writableEnded && !res.destroyed) {
+      logger.error('assistant_chat_stream_error', {
+        err: error?.message || String(error),
+        userId: req.user?.userId,
+      });
+      const safeMessage = (error && error.statusCode && error.statusCode < 500 && error.message)
+        ? error.message
+        : 'حدث خطأ أثناء بث الرد / Error streaming reply';
+      writeSseEvent(res, 'error', { message: safeMessage });
+      res.end();
+    }
   }
 }
 
@@ -975,6 +1152,7 @@ async function listAudit(req, res, next) {
 
 module.exports = {
   chat,
+  chatStream,
   listConversations,
   getConversation,
   deleteConversation,
@@ -994,5 +1172,6 @@ module.exports = {
     generateWhatsappLinkCode,
     hashWhatsappLinkCode,
     serializePendingAction,
+    produceAssistantReply,
   },
 };

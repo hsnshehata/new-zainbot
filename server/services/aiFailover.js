@@ -36,6 +36,21 @@ const autoOrchestrator = createAiCompletionOrchestrator({
   userLoader: (userId) => User.findById(userId).select('subscriptionTier').lean(),
   sendCompletion: async ({ provider, apiKey, baseUrl, modelId, options }) => {
     const normalizedProvider = normalizeProvider(provider);
+    if (options?._stream) {
+      if (normalizedProvider === 'anthropic') {
+        return callAnthropicStream(
+          apiKey,
+          modelId,
+          options.messages,
+          options.max_tokens,
+          options.response_format,
+          options.onDelta,
+          options.signal
+        );
+      }
+      const client = getClient(normalizedProvider, apiKey, baseUrl);
+      return callOpenAiStream(client, modelId, options);
+    }
     if (normalizedProvider === 'anthropic') {
       return callAnthropicDirect(
         apiKey,
@@ -184,13 +199,172 @@ async function callAnthropicDirect(apiKey, model, messages, maxTokens, responseF
   };
 }
 
+async function callOpenAiStream(client, modelId, options) {
+  const onDelta = typeof options?.onDelta === 'function' ? options.onDelta : null;
+  const params = adaptChatParamsForModel(modelId, {
+    model: modelId,
+    messages: options.messages,
+    max_tokens: options.max_tokens,
+    response_format: options.response_format,
+    stream: true,
+  });
+  const stream = options?.signal
+    ? await client.chat.completions.create(params, { signal: options.signal })
+    : await client.chat.completions.create(params);
+
+  let fullText = '';
+  let usage = null;
+  let emittedAny = false;
+  try {
+    for await (const chunk of stream) {
+      if (chunk?.usage) usage = chunk.usage;
+      const delta = chunk?.choices?.[0]?.delta?.content;
+      if (typeof delta === 'string' && delta.length > 0) {
+        fullText += delta;
+        emittedAny = true;
+        if (onDelta) onDelta(delta);
+      }
+    }
+  } catch (err) {
+    if (emittedAny) err.streamPartial = true;
+    throw err;
+  }
+
+  return {
+    choices: [
+      {
+        message: {
+          role: 'assistant',
+          content: fullText,
+        },
+      },
+    ],
+    usage,
+  };
+}
+
+async function callAnthropicStream(apiKey, model, messages, maxTokens, _responseFormat, onDelta, signal) {
+  const systemMessage = messages.find((m) => m.role === 'system');
+  const userAssistantMessages = messages
+    .filter((m) => m.role !== 'system')
+    .map((m) => ({
+      role: m.role === 'assistant' ? 'assistant' : 'user',
+      content: m.content,
+    }));
+
+  const payload = {
+    model: model || 'claude-3-5-sonnet-20241022',
+    max_tokens: maxTokens || 1000,
+    messages: userAssistantMessages,
+    stream: true,
+  };
+
+  if (systemMessage) {
+    payload.system = systemMessage.content;
+  }
+
+  const axiosConfig = {
+    timeout: getAiRequestTimeoutMs(),
+    responseType: 'stream',
+    headers: {
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01',
+      'content-type': 'application/json',
+    },
+  };
+  if (signal) {
+    axiosConfig.signal = signal;
+  }
+
+  const response = await axios.post('https://api.anthropic.com/v1/messages', payload, axiosConfig);
+  const stream = response.data;
+
+  let fullText = '';
+  let emittedAny = false;
+  let buffer = '';
+  const usage = {};
+
+  function processEventBlock(block) {
+    const dataLines = [];
+    for (const line of block.split('\n')) {
+      if (!line || line.startsWith(':')) continue;
+      if (line.startsWith('data:')) {
+        const value = line.slice(5);
+        dataLines.push(value.startsWith(' ') ? value.slice(1) : value);
+      }
+    }
+    if (!dataLines.length) return;
+    const rawData = dataLines.join('\n').trim();
+    if (!rawData || rawData === '[DONE]') return;
+    let parsed;
+    try {
+      parsed = JSON.parse(rawData);
+    } catch {
+      return;
+    }
+    if (parsed.type === 'message_start' && parsed.message?.usage) {
+      if (parsed.message.usage.input_tokens != null) {
+        usage.input_tokens = parsed.message.usage.input_tokens;
+      }
+    } else if (
+      parsed.type === 'content_block_delta'
+      && parsed.delta?.type === 'text_delta'
+      && typeof parsed.delta.text === 'string'
+      && parsed.delta.text.length > 0
+    ) {
+      fullText += parsed.delta.text;
+      emittedAny = true;
+      if (typeof onDelta === 'function') onDelta(parsed.delta.text);
+    } else if (parsed.type === 'message_delta' && parsed.usage) {
+      if (parsed.usage.output_tokens != null) {
+        usage.output_tokens = parsed.usage.output_tokens;
+      }
+    } else if (parsed.type === 'error') {
+      const err = new Error(parsed.error?.message || 'Anthropic stream error');
+      if (emittedAny) err.streamPartial = true;
+      throw err;
+    }
+  }
+
+  try {
+    for await (const rawChunk of stream) {
+      buffer += (Buffer.isBuffer(rawChunk) ? rawChunk.toString('utf8') : String(rawChunk)).replace(/\r\n/g, '\n');
+      let sepIdx;
+      while ((sepIdx = buffer.indexOf('\n\n')) !== -1) {
+        const block = buffer.slice(0, sepIdx);
+        buffer = buffer.slice(sepIdx + 2);
+        processEventBlock(block);
+      }
+    }
+    if (buffer.trim()) {
+      processEventBlock(buffer);
+    }
+  } catch (err) {
+    if (emittedAny) err.streamPartial = true;
+    throw err;
+  }
+
+  return {
+    choices: [
+      {
+        message: {
+          role: 'assistant',
+          content: fullText,
+        },
+      },
+    ],
+    usage: Object.keys(usage).length ? usage : undefined,
+  };
+}
+
 /**
  * Core AI Completion dispatcher with failover
- * @param {Object} options - API options (messages, model, max_tokens, response_format)
+ * @param {Object} options - API options (messages, model, max_tokens, response_format, onDelta?, signal?)
  * @param {Object} bot - The current Bot document (for user-specific keys)
  * @param {Boolean} useBackup - Whether to force usage of user backup key
+ * @param {Object} [internalOpts] - { stream: boolean }
  */
-async function getAiCompletion(options, bot = null, useBackup = false) {
+async function runAiCompletion(options, bot = null, useBackup = false, { stream = false } = {}) {
   // Scenario 1: Using User's own Backup/Private Key (e.g. Growth quota reached or Free custom key)
   if (bot && (useBackup || (bot.userApiKey && !useBackup))) {
     const keyToUse = useBackup ? bot.backupApiKey : bot.userApiKey;
@@ -206,15 +380,20 @@ async function getAiCompletion(options, bot = null, useBackup = false) {
       try {
         let response;
         if (normalizeProvider(providerToUse) === 'anthropic') {
-          response = await callAnthropicDirect(keyToUse, modelToUse, options.messages, options.max_tokens, options.response_format);
+          response = stream
+            ? await callAnthropicStream(keyToUse, modelToUse, options.messages, options.max_tokens, options.response_format, options.onDelta, options.signal)
+            : await callAnthropicDirect(keyToUse, modelToUse, options.messages, options.max_tokens, options.response_format);
         } else {
           const client = getClient(providerToUse, keyToUse, baseUrlToUse);
-          response = await client.chat.completions.create(adaptChatParamsForModel(modelToUse || options.model || 'gpt-4o-mini', {
-            model: modelToUse || options.model || 'gpt-4o-mini',
-            messages: options.messages,
-            max_tokens: options.max_tokens,
-            response_format: options.response_format
-          }));
+          const resolvedModel = modelToUse || options.model || 'gpt-4o-mini';
+          response = stream
+            ? await callOpenAiStream(client, resolvedModel, options)
+            : await client.chat.completions.create(adaptChatParamsForModel(resolvedModel, {
+              model: resolvedModel,
+              messages: options.messages,
+              max_tokens: options.max_tokens,
+              response_format: options.response_format
+            }));
         }
         recordLegacyUsage({
           requestId,
@@ -247,20 +426,27 @@ async function getAiCompletion(options, bot = null, useBackup = false) {
         // Provider error text can echo the submitted key (OpenAI 401s embed a
         // truncated copy): fixed metadata in logs, fixed text to the caller.
         logger.error('ai_user_key_failed', { err: describeCaughtError(err) });
-        throw new Error('تعذر استخدام مفتاحك الخاص. تحقق من المفتاح وحاول مرة أخرى.');
+        const userKeyErr = new Error('تعذر استخدام مفتاحك الخاص. تحقق من المفتاح وحاول مرة أخرى.');
+        if (err?.streamPartial) userKeyErr.streamPartial = true;
+        throw userKeyErr;
       }
     }
   }
 
   // Scenario 1b: Policy-driven Auto routing through the encrypted control
   // plane. Engages only for pure-Auto bots (no user key, no manual model).
-  // Any failure here degrades to the legacy paths below.
+  // Any failure here degrades to the legacy paths below (unless partial stream
+  // deltas were already emitted or the request was aborted).
   const wantsUserKey = Boolean(bot && (useBackup ? bot.backupApiKey : bot.userApiKey));
   if (!wantsUserKey && !String(bot?.userModel || '').trim() && bot?.userId) {
     try {
-      const auto = await autoOrchestrator.runAutoCompletion({ bot, options });
+      const autoOptions = stream ? { ...options, _stream: true } : options;
+      const auto = await autoOrchestrator.runAutoCompletion({ bot, options: autoOptions });
       return auto.response;
     } catch (err) {
+      if (err?.streamPartial || options?.signal?.aborted) {
+        throw err;
+      }
       if (err?.code !== 'AI_AUTO_NOT_CONFIGURED') {
         logger.warn('ai_auto_path_failed_falling_back', {
           code: err?.code,
@@ -292,21 +478,34 @@ async function getAiCompletion(options, bot = null, useBackup = false) {
       let response;
 
       if (normalizeProvider(keyDoc.provider) === 'anthropic') {
-        response = await callAnthropicDirect(
-          keyDoc.apiKey,
-          keyDoc.defaultModel || options.model,
-          options.messages,
-          options.max_tokens,
-          options.response_format
-        );
+        response = stream
+          ? await callAnthropicStream(
+            keyDoc.apiKey,
+            keyDoc.defaultModel || options.model,
+            options.messages,
+            options.max_tokens,
+            options.response_format,
+            options.onDelta,
+            options.signal
+          )
+          : await callAnthropicDirect(
+            keyDoc.apiKey,
+            keyDoc.defaultModel || options.model,
+            options.messages,
+            options.max_tokens,
+            options.response_format
+          );
       } else {
         const client = getClient(keyDoc.provider, keyDoc.apiKey, keyDoc.baseUrl);
-        response = await client.chat.completions.create(adaptChatParamsForModel(keyDoc.defaultModel || options.model || 'gpt-4o-mini', {
-          model: keyDoc.defaultModel || options.model || 'gpt-4o-mini',
-          messages: options.messages,
-          max_tokens: options.max_tokens,
-          response_format: options.response_format
-        }));
+        const resolvedModel = keyDoc.defaultModel || options.model || 'gpt-4o-mini';
+        response = stream
+          ? await callOpenAiStream(client, resolvedModel, options)
+          : await client.chat.completions.create(adaptChatParamsForModel(resolvedModel, {
+            model: resolvedModel,
+            messages: options.messages,
+            max_tokens: options.max_tokens,
+            response_format: options.response_format
+          }));
       }
 
       await keyDoc.markSuccess();
@@ -341,12 +540,24 @@ async function getAiCompletion(options, bot = null, useBackup = false) {
         errorClass: classifyLegacyError(err),
         fallbackUsed: keyIndex > 0,
       });
+
+      if (err?.streamPartial || options?.signal?.aborted) {
+        throw err;
+      }
     }
   }
 
   // If all keys fail
   logger.error('❌ All active global provider keys have failed.');
   throw new Error('جميع مفاتيح التشغيل معطلة حالياً، يرجى المحاولة لاحقاً');
+}
+
+async function getAiCompletion(options, bot = null, useBackup = false) {
+  return runAiCompletion(options, bot, useBackup, { stream: false });
+}
+
+async function getAiCompletionStream(options, bot = null, useBackup = false) {
+  return runAiCompletion(options, bot, useBackup, { stream: true });
 }
 
 // Real-usage ledger for the legacy global-key path (metrics only; never
@@ -424,6 +635,7 @@ module.exports = {
   DEFAULT_AI_REQUEST_TIMEOUT_MS,
   getAiRequestTimeoutMs,
   getAiCompletion,
+  getAiCompletionStream,
   adaptChatParamsForModel,
   classifyLegacyError,
 };
