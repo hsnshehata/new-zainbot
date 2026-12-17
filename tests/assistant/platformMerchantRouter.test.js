@@ -716,7 +716,9 @@ test('Dashboard UI includes "ربط واتساب بمساعد زين" section, u
   const workspace = path.resolve(__dirname, '..', '..');
   const html = fs.readFileSync(path.join(workspace, 'public', 'dashboard.html'), 'utf8');
   const assistantJs = fs.readFileSync(path.join(workspace, 'public', 'js', 'dashboard-assistant.js'), 'utf8');
-  const dashboardJs = fs.readFileSync(path.join(workspace, 'public', 'js', 'dashboard_new.js'), 'utf8');
+  const dashboardJs = fs.readFileSync(path.join(workspace, 'public', 'js', 'dashboard_new.js'), 'utf8')
+    // The translation dictionaries moved to their own file in the dashboard perf split.
+    + fs.readFileSync(path.join(workspace, 'public', 'js', 'dashboard-translations.js'), 'utf8');
 
   assert.match(html, /id="assistantWhatsappLinkCard"/);
   assert.match(html, /id="assistantWaGenerateCodeBtn"/);

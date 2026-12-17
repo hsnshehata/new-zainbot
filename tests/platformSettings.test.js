@@ -350,7 +350,9 @@ test('GET /api/subscriptions/plans exposes the same effective WhatsApp number', 
 test('Admin dashboard markup and i18n include Platform Settings subtab with real Arabic copy', () => {
   const workspace = path.resolve(__dirname, '..');
   const html = fs.readFileSync(path.join(workspace, 'public', 'dashboard.html'), 'utf8');
-  const js = fs.readFileSync(path.join(workspace, 'public', 'js', 'dashboard_new.js'), 'utf8');
+  const js = fs.readFileSync(path.join(workspace, 'public', 'js', 'dashboard_new.js'), 'utf8')
+    // The translation dictionaries moved to their own file in the dashboard perf split.
+    + fs.readFileSync(path.join(workspace, 'public', 'js', 'dashboard-translations.js'), 'utf8');
 
   assert.match(html, /id="adminTabPlatformSettingsBtn"[\s\S]*data-i18n="admin_subtab_platform_settings"/);
   assert.match(html, /id="adminSectionPlatformSettings"/);

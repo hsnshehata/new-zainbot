@@ -708,7 +708,9 @@ test('admin platform-whatsapp routes enforce directSuperadminOnly and serve stat
 test('Admin dashboard Platform Settings section includes Platform WhatsApp Arabic RTL UI without bot selector', () => {
   const workspace = path.resolve(__dirname, '..');
   const html = fs.readFileSync(path.join(workspace, 'public', 'dashboard.html'), 'utf8');
-  const js = fs.readFileSync(path.join(workspace, 'public', 'js', 'dashboard_new.js'), 'utf8');
+  const js = fs.readFileSync(path.join(workspace, 'public', 'js', 'dashboard_new.js'), 'utf8')
+    // The translation dictionaries moved to their own file in the dashboard perf split.
+    + fs.readFileSync(path.join(workspace, 'public', 'js', 'dashboard-translations.js'), 'utf8');
 
   const sectionMatch = html.match(/id="adminSectionPlatformSettings"[\s\S]*?<\/section>/);
   assert.ok(sectionMatch, 'adminSectionPlatformSettings section must exist');
