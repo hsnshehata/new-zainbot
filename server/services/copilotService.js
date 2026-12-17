@@ -678,6 +678,7 @@ function createCopilotService(deps = {}) {
             timestamp: sentAt,
           },
         },
+        $max: { lastMessageAt: sentAt },
       }
     );
 

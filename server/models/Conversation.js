@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const logger = require("../logger");
 
 const messageSchema = new mongoose.Schema({
   role: { type: String, enum: ["user", "assistant"], required: true },
@@ -13,6 +14,7 @@ const conversationSchema = new mongoose.Schema({
   channel: { type: String, required: true }, // Add channel field
   username: { type: String },
   messages: [messageSchema],
+  lastMessageAt: { type: Date, default: null },
   lastKnownPhone: { type: String, default: "" },
   lastKnownPhoneAt: { type: Date },
   pendingDraftAt: { type: Date },
@@ -28,6 +30,60 @@ const conversationSchema = new mongoose.Schema({
   }],
 });
 
+function toValidDateMs(value) {
+  if (!(value instanceof Date) && Object.prototype.toString.call(value) !== "[object Date]") {
+    return null;
+  }
+  const ms = value.getTime();
+  return Number.isFinite(ms) ? ms : null;
+}
+
+const lastMessageAtHelpers = {
+  computeNewestTimestamp(messages, currentLastMessageAt) {
+    const currentMs = toValidDateMs(currentLastMessageAt);
+    let bestMs = currentMs;
+
+    if (Array.isArray(messages)) {
+      for (const msg of messages) {
+        const ms = toValidDateMs(msg && msg.timestamp);
+        if (ms !== null && (bestMs === null || ms > bestMs)) {
+          bestMs = ms;
+        }
+      }
+    }
+
+    if (bestMs !== null && (currentMs === null || bestMs > currentMs)) {
+      return new Date(bestMs);
+    }
+    return null;
+  },
+};
+
+// Keep lastMessageAt current whenever messages changes without ever being able
+// to fail a conversation save.
+conversationSchema.pre("save", function syncLastMessageAt() {
+  try {
+    if (!this.isModified("messages")) return;
+    const nextLastMessageAt = lastMessageAtHelpers.computeNewestTimestamp(
+      this.messages,
+      this.lastMessageAt
+    );
+    const nextMs = toValidDateMs(nextLastMessageAt);
+    if (nextMs !== null) {
+      this.lastMessageAt = new Date(nextMs);
+    }
+  } catch (err) {
+    try {
+      logger.warn("conversation_last_message_at_sync_failed", {
+        conversationId: this && this._id ? String(this._id) : undefined,
+        err: err && err.message ? err.message : String(err),
+      });
+    } catch (_logErr) {
+      // Never allow logging errors to abort a conversation save.
+    }
+  }
+});
+
 // إضافة Index على messages.timestamp لتسريع الـ Sort
 conversationSchema.index({ "messages.timestamp": -1 });
 
@@ -35,8 +91,13 @@ conversationSchema.index({ "messages.timestamp": -1 });
 // وغيابه كان يجبر Mongo على فحص المجموعة كاملة في كل تحميل Overview
 conversationSchema.index({ botId: 1 });
 
+// Compound index for deploy 2 inbox sorting by newest message per bot
+conversationSchema.index({ botId: 1, lastMessageAt: -1 });
+
 // إضافة unique index على messageId داخل messages
 conversationSchema.index({ "messages.messageId": 1 }, { unique: true, sparse: true });
 
 // التأكد إن المودل ما يتعرفش أكتر من مرة
-module.exports = mongoose.models.Conversation || mongoose.model("Conversation", conversationSchema);
+const Conversation = mongoose.models.Conversation || mongoose.model("Conversation", conversationSchema);
+Conversation._lastMessageAtHelpers = lastMessageAtHelpers;
+module.exports = Conversation;

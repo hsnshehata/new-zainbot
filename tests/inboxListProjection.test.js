@@ -477,9 +477,10 @@ test('GET /api/messages/:botId caps Graph lookups, batches bulkWrite to MongoDB,
   });
 
   const baseTs = new Date('2026-12-16T12:00:00.000Z').getTime();
+  const initialLastMessageAtById = new Map();
   // Create 8 Facebook conversations ordered newest -> oldest (user_1 newest, user_8 oldest)
   for (let i = 1; i <= 8; i++) {
-    await Conversation.create({
+    const created = await Conversation.create({
       botId: socialBot._id,
       userId: `facebook_user_${i}`,
       username: 'مستخدم فيسبوك',
@@ -492,6 +493,7 @@ test('GET /api/messages/:botId caps Graph lookups, batches bulkWrite to MongoDB,
         },
       ],
     });
+    initialLastMessageAtById.set(String(created._id), created.lastMessageAt ? created.lastMessageAt.toISOString() : null);
   }
 
   const lookedUp = [];
@@ -534,7 +536,8 @@ test('GET /api/messages/:botId caps Graph lookups, batches bulkWrite to MongoDB,
   assert.equal(storedAfter1[4].username, 'Customer user_5');
   assert.equal(storedAfter1[5].username, 'مستخدم فيسبوك');
   for (const doc of storedAfter1) {
-    assert.equal(doc.lastMessageAt, undefined, 'enrichment must not touch lastMessageAt');
+    const actual = doc.lastMessageAt ? new Date(doc.lastMessageAt).toISOString() : null;
+    assert.equal(actual, initialLastMessageAtById.get(String(doc._id)), 'enrichment must not touch lastMessageAt');
   }
 
   // Call 2: user_1 is in cooldown (not retried), user_2..user_5 persisted, user_6..user_8 enriched
