@@ -466,6 +466,54 @@ test('provider errors are classified for safe retry and fallback decisions', () 
   );
 });
 
+test('OpenAI SDK APIConnectionTimeoutError-shaped errors classify as retryable timeout', () => {
+  class APIConnectionTimeoutError extends Error {
+    constructor(message = 'Request timed out.') {
+      super(message);
+      this.status = undefined;
+    }
+  }
+
+  const sdkTimeout = new APIConnectionTimeoutError();
+  assert.deepEqual(
+    classifyAiProviderError(sdkTimeout),
+    {
+      category: 'timeout',
+      status: null,
+      code: 'timeout',
+      retryable: true,
+      canFallback: true,
+    }
+  );
+  assert.equal(shouldRetryAiProviderError(sdkTimeout, 1, 2), true);
+
+  const plainTimeoutMessage = {
+    status: undefined,
+    name: 'Error',
+    message: 'Request timed out.',
+  };
+  assert.deepEqual(
+    classifyAiProviderError(plainTimeoutMessage),
+    {
+      category: 'timeout',
+      status: null,
+      code: 'timeout',
+      retryable: true,
+      canFallback: true,
+    }
+  );
+
+  // Other categories stay strict even if message mentions timeout
+  assert.equal(
+    classifyAiProviderError({ status: 400, message: 'Request timed out.' }).category,
+    'invalid_request'
+  );
+  assert.equal(
+    classifyAiProviderError(new Error('unexpected failure')).category,
+    'unknown'
+  );
+});
+
 test('direct-superadmin middleware rejects impersonation and non-admin actors', () => {
   let nextCount = 0;
   const directResponse = fakeResponse();

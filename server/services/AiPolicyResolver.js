@@ -422,12 +422,16 @@ function classifyAiProviderError(error) {
   const status = extractStatus(error);
   const code = normalizedErrorCode(error);
   const name = String(error?.name || '').toLowerCase();
+  const ctorName = String(error?.constructor?.name || '').toLowerCase();
+  const message = String(error?.message || '').trim().toLowerCase();
   const timeout = code === 'etimedout'
     || code === 'econnaborted'
     || code === 'abort_err'
     || name.includes('timeout')
+    || ctorName.includes('timeout')
     || name === 'aborterror'
-    || status === 408;
+    || status === 408
+    || (!status && !code && message === 'request timed out.');
   if (timeout) {
     return {
       category: 'timeout',

@@ -71,38 +71,70 @@ function adaptChatParamsForModel(model, params) {
   return params;
 }
 
+// Per-request HTTP timeout for AI provider calls (all OpenAI SDK clients and
+// direct Anthropic axios calls). Override via AI_REQUEST_TIMEOUT_MS (positive
+// integer milliseconds). Defaults to 18000 ms: safely above observed
+// production latency (p99 ~8.2s, max ~9.7s) while staying under botEngine's
+// 20000 ms outer Promise.race so a hung provider aborts cleanly and triggers
+// failover instead of leaking sockets.
+const DEFAULT_AI_REQUEST_TIMEOUT_MS = 18000;
+
+function getAiRequestTimeoutMs(env = process.env) {
+  const raw = env?.AI_REQUEST_TIMEOUT_MS;
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return DEFAULT_AI_REQUEST_TIMEOUT_MS;
+  }
+  const parsed = Number(String(raw).trim());
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : DEFAULT_AI_REQUEST_TIMEOUT_MS;
+}
+
 // Cache helper to store clients and save overhead
 const clientCache = {};
 
 function getClient(provider, apiKey, baseUrl) {
   const normalizedProvider = normalizeProvider(provider);
-  const cacheKey = `${normalizedProvider}_${apiKey}_${baseUrl || ''}`;
+  const timeout = getAiRequestTimeoutMs();
+  const cacheKey = `${normalizedProvider}_${apiKey}_${baseUrl || ''}_${timeout}`;
   if (clientCache[cacheKey]) {
     return clientCache[cacheKey];
   }
 
   let client;
   if (normalizedProvider === 'openai') {
-    client = new OpenAI({ apiKey });
+    client = new OpenAI({
+      apiKey,
+      timeout,
+      maxRetries: 0,
+    });
   } else if (normalizedProvider === 'gemini') {
     // Gemini supports OpenAI compatibility endpoint
     client = new OpenAI({
       apiKey,
-      baseURL: baseUrl || 'https://generativelanguage.googleapis.com/v1beta/openai/'
+      baseURL: baseUrl || 'https://generativelanguage.googleapis.com/v1beta/openai/',
+      timeout,
+      maxRetries: 0,
     });
   } else if (normalizedProvider === 'openrouter') {
     client = new OpenAI({
       apiKey,
-      baseURL: baseUrl || 'https://openrouter.ai/api/v1'
+      baseURL: baseUrl || 'https://openrouter.ai/api/v1',
+      timeout,
+      maxRetries: 0,
     });
   } else if (normalizedProvider === 'custom') {
     client = new OpenAI({
       apiKey,
-      baseURL: baseUrl
+      baseURL: baseUrl,
+      timeout,
+      maxRetries: 0,
     });
   } else {
     // Fallback standard OpenAI
-    client = new OpenAI({ apiKey });
+    client = new OpenAI({
+      apiKey,
+      timeout,
+      maxRetries: 0,
+    });
   }
 
   clientCache[cacheKey] = client;
@@ -129,6 +161,7 @@ async function callAnthropicDirect(apiKey, model, messages, maxTokens, responseF
   }
 
   const response = await axios.post('https://api.anthropic.com/v1/messages', payload, {
+    timeout: getAiRequestTimeoutMs(),
     headers: {
       'x-api-key': apiKey,
       'anthropic-version': '2023-06-01',
@@ -330,11 +363,22 @@ function legacyTokenUsage(response) {
 function classifyLegacyError(err) {
   const status = Number(err?.status || err?.statusCode || err?.response?.status) || 0;
   const code = String(err?.code || '');
+  const name = String(err?.name || '').toLowerCase();
+  const ctorName = String(err?.constructor?.name || '').toLowerCase();
   if (status === 429 || code === 'rate_limit_exceeded') return 'rate_limit';
   if (status === 401 || status === 403) return 'authentication';
   if (status === 402 || code === 'insufficient_quota') return 'quota_exhausted';
   if (status >= 500) return 'provider_unavailable';
-  if (code === 'ETIMEDOUT' || code === 'ECONNABORTED' || /timeout/i.test(String(err?.message || ''))) return 'timeout';
+  if (
+    status === 408
+    || code === 'ETIMEDOUT'
+    || code === 'ECONNABORTED'
+    || code === 'ABORT_ERR'
+    || name === 'aborterror'
+    || name.includes('timeout')
+    || ctorName.includes('timeout')
+    || /time(?:d\s*)?out/i.test(String(err?.message || ''))
+  ) return 'timeout';
   if (code === 'ENOTFOUND' || code === 'ECONNREFUSED' || code === 'ECONNRESET') return 'network';
   return 'unknown';
 }
@@ -377,6 +421,9 @@ async function recordLegacyUsage({ requestId, bot, keyDoc, options, response, at
 }
 
 module.exports = {
+  DEFAULT_AI_REQUEST_TIMEOUT_MS,
+  getAiRequestTimeoutMs,
   getAiCompletion,
   adaptChatParamsForModel,
+  classifyLegacyError,
 };
