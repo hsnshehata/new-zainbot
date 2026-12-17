@@ -16,6 +16,8 @@ const app = require('../server/server');
 const User = require('../server/models/User');
 const Bot = require('../server/models/Bot');
 const ChatPage = require('../server/models/ChatPage');
+const Conversation = require('../server/models/Conversation');
+const CopilotDraft = require('../server/models/CopilotDraft');
 const { signAccessToken } = require('../server/utils/authTokens');
 
 const TEST_SECRET = 'test-only-secret-that-is-at-least-32-bytes-long';
@@ -64,6 +66,9 @@ const originals = {
   userFindById: User.findById,
   botFindOne: Bot.findOne,
   chatPageFindOne: ChatPage.findOne,
+  conversationAggregate: Conversation.aggregate,
+  conversationFind: Conversation.find,
+  copilotDraftFind: CopilotDraft.find,
 };
 
 test.beforeEach(() => {
@@ -75,6 +80,9 @@ test.afterEach(() => {
   User.findById = originals.userFindById;
   Bot.findOne = originals.botFindOne;
   ChatPage.findOne = originals.chatPageFindOne;
+  Conversation.aggregate = originals.conversationAggregate;
+  Conversation.find = originals.conversationFind;
+  CopilotDraft.find = originals.copilotDraftFind;
 });
 
 test('profile without a token is 401 with a stable error code', async () => {
@@ -149,6 +157,180 @@ test('messages conversations without botId is 400 BOT_ID_REQUIRED, not an unfilt
 
   assert.equal(res.status, 400);
   assert.equal(res.body.error, 'BOT_ID_REQUIRED');
+});
+
+test('messages conversations returns projected summaries without full messages arrays', async () => {
+  stubAuthenticatedUser(fakeUserDoc());
+  Bot.findOne = async () => ({ _id: OTHER_BOT_ID, userId: OWNER_ID });
+
+  let capturedPipeline = null;
+  const lastTs = new Date('2026-12-16T12:00:00.000Z');
+  const convId = '507f191e810c19729de86011';
+  const emptyConvId = '507f191e810c19729de86012';
+  const draftId = '507f191e810c19729de86021';
+
+  Conversation.find = () => {
+    throw new Error('GET /api/messages/conversations must project via aggregate, not Conversation.find');
+  };
+  Conversation.aggregate = async (pipeline) => {
+    capturedPipeline = pipeline;
+    return [
+      {
+        _id: convId,
+        botId: OTHER_BOT_ID,
+        userId: 'whatsapp_201001234567',
+        username: 'Mona',
+        channel: 'whatsapp',
+        updatedAt: undefined,
+        isHumanHandling: true,
+        category: 'order',
+        messageCount: 42,
+        lastMessage: {
+          _id: '507f191e810c19729de86031',
+          messageId: 'wamid.123',
+          role: 'assistant',
+          content: 'Your order is confirmed.',
+          timestamp: lastTs,
+        },
+        lastKnownPhone: '01001234567',
+      },
+      {
+        _id: emptyConvId,
+        botId: OTHER_BOT_ID,
+        userId: 'web_guest_1',
+        username: '',
+        channel: 'web',
+        updatedAt: null,
+        isHumanHandling: false,
+        category: '',
+        messageCount: 0,
+        lastMessage: null,
+      },
+    ];
+  };
+  CopilotDraft.find = () => ({
+    sort: () => ({
+      lean: async () => [
+        {
+          _id: draftId,
+          conversationId: convId,
+          suggestedReply: 'Draft reply text',
+          status: 'pending',
+        },
+      ],
+    }),
+  });
+
+  const res = await supertest(app)
+    .get(`/api/messages/conversations?botId=${OTHER_BOT_ID}`)
+    .set('Authorization', `Bearer ${ownerToken()}`);
+
+  assert.equal(res.status, 200);
+  assert.equal(res.body.success, true);
+  assert.equal(res.body.data.length, 2);
+
+  // Pipeline projects before sorting and applies no default pagination limit.
+  assert.ok(Array.isArray(capturedPipeline), 'aggregate pipeline must be executed');
+  const projectIdx = capturedPipeline.findIndex((s) => s.$project && s.$project.lastMessage);
+  const sortIdx = capturedPipeline.findIndex((s) => s.$sort);
+  assert.ok(projectIdx > 0 && sortIdx > projectIdx, 'summary $project must precede $sort');
+  assert.equal(capturedPipeline.some((s) => s.$limit), false, 'default list must not paginate yet');
+  assert.equal(capturedPipeline[projectIdx].$project.messages, undefined, 'messages array must not be projected');
+
+  const [first, second] = res.body.data;
+  assert.deepEqual(first, {
+    _id: convId,
+    botId: OTHER_BOT_ID,
+    userId: 'whatsapp_201001234567',
+    username: 'Mona',
+    channel: 'whatsapp',
+    updatedAt: lastTs.toISOString(),
+    isHumanHandling: true,
+    category: 'order',
+    messageCount: 42,
+    lastMessage: {
+      _id: '507f191e810c19729de86031',
+      messageId: 'wamid.123',
+      role: 'assistant',
+      sender: 'bot',
+      content: 'Your order is confirmed.',
+      text: 'Your order is confirmed.',
+      timestamp: lastTs.toISOString(),
+    },
+    pendingDraft: {
+      _id: draftId,
+      conversationId: convId,
+      suggestedReply: 'Draft reply text',
+      status: 'pending',
+    },
+    hasPendingDraft: true,
+  });
+  assert.equal(first.messages, undefined, 'summary must omit messages array');
+  assert.equal(first.lastKnownPhone, undefined, 'unneeded fields must not leak into summary');
+
+  assert.equal(second.messageCount, 0);
+  assert.equal(second.lastMessage, null);
+  assert.equal(second.updatedAt, null);
+  assert.equal(second.pendingDraft, null);
+  assert.equal(second.hasPendingDraft, false);
+  assert.equal(second.messages, undefined);
+});
+
+test('messages conversations supports cheap filtered+limited onboarding probe without draft lookup', async () => {
+  stubAuthenticatedUser(fakeUserDoc());
+  Bot.findOne = async () => ({ _id: OTHER_BOT_ID, userId: OWNER_ID });
+
+  let capturedPipeline = null;
+  let draftLookupCalled = false;
+  const lastTs = new Date('2026-12-16T15:00:00.000Z');
+
+  Conversation.aggregate = async (pipeline) => {
+    capturedPipeline = pipeline;
+    return [
+      {
+        _id: '507f191e810c19729de86041',
+        botId: OTHER_BOT_ID,
+        userId: 'web_tester_1',
+        username: 'Visitor',
+        channel: 'web',
+        updatedAt: lastTs,
+        isHumanHandling: false,
+        category: '',
+        messageCount: 2,
+        lastMessage: {
+          role: 'assistant',
+          content: 'Three days.',
+          timestamp: lastTs,
+        },
+      },
+    ];
+  };
+  CopilotDraft.find = () => {
+    draftLookupCalled = true;
+    throw new Error('onboarding probe should not enrich copilot drafts');
+  };
+
+  const res = await supertest(app)
+    .get(`/api/messages/conversations?botId=${OTHER_BOT_ID}&channel=web&hasTwoSided=true&limit=1`)
+    .set('Authorization', `Bearer ${ownerToken()}`);
+
+  assert.equal(res.status, 200);
+  assert.equal(res.body.success, true);
+  assert.equal(res.body.data.length, 1);
+  assert.equal(draftLookupCalled, false);
+
+  const matchStage = capturedPipeline[0].$match;
+  assert.ok(Array.isArray(matchStage.$and), 'filtered query must combine botId, channel, and two-sided filters');
+  assert.ok(matchStage.$and.some((c) => c.channel === 'web'), 'channel=web filter applied in DB');
+  assert.equal(matchStage.$and.filter((c) => c.messages && c.messages.$elemMatch).length, 2, 'user+assistant $elemMatch filters applied in DB');
+  assert.equal(capturedPipeline[1].$limit, 1, 'onboarding probe short-circuits with $limit: 1 before projection');
+  assert.equal(capturedPipeline.some((s) => s.$sort), false, 'onboarding probe skips full-collection $sort');
+
+  const [item] = res.body.data;
+  assert.equal(item.channel, 'web');
+  assert.equal(item.hasTwoSidedReply, true);
+  assert.equal(item.messageCount, 2);
+  assert.equal(item.messages, undefined);
 });
 
 test('public chat link lookup rejects a malformed bot id with 400 before any lookup', async () => {
