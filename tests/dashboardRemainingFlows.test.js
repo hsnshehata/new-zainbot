@@ -15,6 +15,9 @@ const html = fs.readFileSync(path.join(workspace, 'public', 'dashboard.html'), '
 const script = fs
   .readFileSync(path.join(workspace, 'public', 'js', 'dashboard_new.js'), 'utf8')
   .replace(/\r\n/g, '\n');
+const translationsScript = fs
+  .readFileSync(path.join(workspace, 'public', 'js', 'dashboard-translations.js'), 'utf8')
+  .replace(/\r\n/g, '\n');
 const council = fs
   .readFileSync(path.join(workspace, 'public', 'js', 'dashboard-idea-council.js'), 'utf8')
   .replace(/\r\n/g, '\n');
@@ -155,7 +158,7 @@ test('D09 keys exist and the bundle version bumps', () => {
     'training_load_failed',
     'idea_list_error',
   ]) {
-    assert.match(script, new RegExp(`      ${key}: '[^']+'`), `missing dictionary key ${key}`);
+    assert.match(translationsScript, new RegExp(`      ${key}: '[^']+'`), `missing dictionary key ${key}`);
   }
   assert.match(html, /dashboard_new\.js\?v=\d{8}-[a-z0-9]+/, 'dashboard bundle carries a dated version pin');
 });

@@ -5,8 +5,12 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const workspace = path.resolve(__dirname, '..');
+const dashboardHtml = fs.readFileSync(path.join(workspace, 'public', 'dashboard.html'), 'utf8');
 const dashboardScript = fs
   .readFileSync(path.join(workspace, 'public', 'js', 'dashboard_new.js'), 'utf8')
+  .replace(/\r\n/g, '\n');
+const translationsScript = fs
+  .readFileSync(path.join(workspace, 'public', 'js', 'dashboard-translations.js'), 'utf8')
   .replace(/\r\n/g, '\n');
 
 function extractMarkedBlock(source, name) {
@@ -54,12 +58,18 @@ const fixtureTranslations = {
   ar: { hello_key: 'مرحبا', count_key: 'لديك {count} عناصر', blank_key: '' },
 };
 
-test('adapter exposes the §7.4 contract and keeps dictionaries in the IIFE', () => {
+test('adapter exposes the §7.4 contract and loads dictionaries synchronously before dashboard_new.js', () => {
   const { api } = loadAdapter({ translations: fixtureTranslations, language: 'ar' });
   for (const key of ['t', 'getLanguage', 'registerLanguageRenderer', 'refreshLanguageRenderers']) {
     assert.equal(typeof api[key], 'function', `adapter missing ${key}`);
   }
-  assert.match(dashboardScript, /const translations = \{/, 'dictionaries stay in the dashboard IIFE');
+  assert.match(dashboardScript, /const translations = window\.DASHBOARD_TRANSLATIONS \|\| \{\};/, 'dashboard IIFE reads preloaded DASHBOARD_TRANSLATIONS');
+  assert.match(translationsScript, /window\.DASHBOARD_TRANSLATIONS = \{/, 'dictionaries are defined on window.DASHBOARD_TRANSLATIONS');
+  assert.match(
+    dashboardHtml,
+    /<script src="js\/dashboard-translations\.js\?v=20261217-i18n"><\/script>\s*<script src="js\/dashboard_new\.js\?v=20261217-i18n"><\/script>/,
+    'dashboard-translations.js loads immediately before dashboard_new.js?v=20261217-i18n',
+  );
   assert.doesNotMatch(dashboardScript, /fetch\(['"`][^'"`]*lang[^'"`]*['"`]/i, 'no remote dictionary loading');
 });
 

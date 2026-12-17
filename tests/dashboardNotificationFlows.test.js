@@ -15,6 +15,9 @@ const html = fs.readFileSync(path.join(workspace, 'public', 'dashboard.html'), '
 const script = fs
   .readFileSync(path.join(workspace, 'public', 'js', 'dashboard_new.js'), 'utf8')
   .replace(/\r\n/g, '\n');
+const translationsScript = fs
+  .readFileSync(path.join(workspace, 'public', 'js', 'dashboard-translations.js'), 'utf8')
+  .replace(/\r\n/g, '\n');
 
 function sliceBetween(startMarker, endMarker) {
   const start = script.indexOf(startMarker);
@@ -129,7 +132,7 @@ test('D07 keys exist and the bundle version bumps', () => {
     'webhook_retry_confirm',
     'webhook_logs_refresh_failed',
   ]) {
-    assert.match(script, new RegExp(`      ${key}: '[^']+'`), `missing dictionary key ${key}`);
+    assert.match(translationsScript, new RegExp(`      ${key}: '[^']+'`), `missing dictionary key ${key}`);
   }
   assert.match(html, /dashboard_new\.js\?v=[^"]+/, 'bundle carries a cache-busting version (exact value pinned by the latest task test)');
 });

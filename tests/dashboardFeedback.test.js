@@ -482,6 +482,7 @@ test('dashboard wires the primitive: scripts, live region, keys, renderer', () =
   const workspace = path.resolve(__dirname, '..');
   const html = fs.readFileSync(path.join(workspace, 'public', 'dashboard.html'), 'utf8');
   const script = fs.readFileSync(path.join(workspace, 'public', 'js', 'dashboard_new.js'), 'utf8');
+  const translationsScript = fs.readFileSync(path.join(workspace, 'public', 'js', 'dashboard-translations.js'), 'utf8');
   assert.match(html, /<script src="js\/dashboard-request\.js\?v=[^"]+"><\/script>/);
   assert.match(html, /<script src="js\/dashboard-feedback\.js\?v=[^"]+"><\/script>/);
   const requestIndex = html.indexOf('<script src="js/dashboard-request.js');
@@ -491,7 +492,7 @@ test('dashboard wires the primitive: scripts, live region, keys, renderer', () =
   assert.ok(feedbackIndex !== -1 && feedbackIndex < mainIndex, 'feedback loads before dashboard_new.js');
   assert.match(html, /id="feedbackLiveRegion"/);
   for (const key of ['feedback_loading', 'feedback_retry', 'feedback_stale', 'feedback_no_bot']) {
-    assert.match(script, new RegExp(`      ${key}: '[^']+'`), `missing dictionary key ${key}`);
+    assert.match(translationsScript, new RegExp(`      ${key}: '[^']+'`), `missing dictionary key ${key}`);
   }
   assert.match(script, /registerLanguageRenderer\('feedback'/);
   const wiringLine = script.split('\n').find((line) => line.includes("registerLanguageRenderer('feedback'"));

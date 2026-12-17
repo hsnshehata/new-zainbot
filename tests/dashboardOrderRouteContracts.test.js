@@ -196,6 +196,9 @@ const workspace = path.resolve(__dirname, '..');
 const script = fs
   .readFileSync(path.join(workspace, 'public', 'js', 'dashboard_new.js'), 'utf8')
   .replace(/\r\n/g, '\n');
+const translationsScript = fs
+  .readFileSync(path.join(workspace, 'public', 'js', 'dashboard-translations.js'), 'utf8')
+  .replace(/\r\n/g, '\n');
 
 function sliceBetween(startMarker, endMarker) {
   const start = script.indexOf(startMarker);
@@ -276,6 +279,6 @@ test('order editor is edit-only with read-only customer fields', () => {
 
 test('unsupported-action copy exists in both dictionaries', () => {
   for (const key of ['chat_order_create_unsupported', 'store_order_readonly']) {
-    assert.match(script, new RegExp(`      ${key}: '[^']+'`), `missing dictionary key ${key}`);
+    assert.match(translationsScript, new RegExp(`      ${key}: '[^']+'`), `missing dictionary key ${key}`);
   }
 });
