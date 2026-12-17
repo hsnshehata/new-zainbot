@@ -14,6 +14,9 @@ const zlib = require('node:zlib');
 const workspace = path.resolve(__dirname, '..');
 const loaderSource = fs.readFileSync(path.join(workspace, 'public', 'js', 'dashboard-assets.js'), 'utf8');
 const dashboardSource = fs.readFileSync(path.join(workspace, 'public', 'js', 'dashboard_new.js'), 'utf8');
+const translationsSource = fs
+  .readFileSync(path.join(workspace, 'public', 'js', 'dashboard-translations.js'), 'utf8')
+  .replace(/\r\n/g, '\n');
 const dashboardHtml = fs.readFileSync(path.join(workspace, 'public', 'dashboard.html'), 'utf8');
 const summarySource = fs.readFileSync(path.join(workspace, 'public', 'js', 'settings-summary.js'), 'utf8');
 
@@ -172,10 +175,12 @@ test('language switch never touches unloaded chunks', () => {
 
 test('lazy failure key ships in both dictionaries', () => {
   for (const lang of ['en', 'ar']) {
-    const start = dashboardSource.indexOf(`    ${lang}: {`);
+    const start = translationsSource.indexOf(`    ${lang}: {`);
     assert.notEqual(start, -1);
-    const endMarker = lang === 'en' ? '    ar: {' : '  };\n\n  // Helper: Get JWT token from storage';
-    const section = dashboardSource.slice(start, dashboardSource.indexOf(endMarker, start + 1));
+    const endMarker = lang === 'en' ? '    ar: {' : '\n    }\n};';
+    const end = translationsSource.indexOf(endMarker, start + 1);
+    assert.notEqual(end, -1);
+    const section = translationsSource.slice(start, end);
     assert.ok(section.includes('lazy_load_failed:'), `lazy_load_failed must exist in ${lang}`);
   }
 });

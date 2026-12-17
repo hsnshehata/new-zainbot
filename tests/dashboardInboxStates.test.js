@@ -16,6 +16,9 @@ const html = fs.readFileSync(path.join(workspace, 'public', 'dashboard.html'), '
 const script = fs
   .readFileSync(path.join(workspace, 'public', 'js', 'dashboard_new.js'), 'utf8')
   .replace(/\r\n/g, '\n');
+const translationsScript = fs
+  .readFileSync(path.join(workspace, 'public', 'js', 'dashboard-translations.js'), 'utf8')
+  .replace(/\r\n/g, '\n');
 
 function sliceBetween(startMarker, endMarker) {
   const start = script.indexOf(startMarker);
@@ -146,7 +149,7 @@ test('delayed reply never clears a new draft nor leaks into another chat', () =>
 
 test('D04 keys exist for both languages', () => {
   for (const key of ['bootstrap_load_failed', 'inbox_no_bot', 'inbox_reply_failed', 'overview_stats_failed']) {
-    assert.match(script, new RegExp(`      ${key}: '[^']+'`), `missing dictionary key ${key}`);
+    assert.match(translationsScript, new RegExp(`      ${key}: '[^']+'`), `missing dictionary key ${key}`);
   }
   assert.match(html, /dashboard_new\.js\?v=[^"]+/, 'bundle carries a cache-busting version (exact value pinned by the latest task test)');
 });

@@ -15,6 +15,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const js = fs.readFileSync(path.join(__dirname, '../public/js/dashboard_new.js'), 'utf8');
+const translationsJs = fs.readFileSync(path.join(__dirname, '../public/js/dashboard-translations.js'), 'utf8');
 const html = fs.readFileSync(path.join(__dirname, '../public/dashboard.html'), 'utf8');
 
 test('loadBots prefers the caller own bot and never silently anchors a foreign tenant', () => {
@@ -75,7 +76,7 @@ test('opening a direct chat link without a page routes to the create flow, never
 test('new i18n keys exist in BOTH language tables and match HTML fallbacks', () => {
   const keys = ['workspace_cross_tenant_badge', 'chat_page_missing', 'chat_page_create_btn', 'chat_page_create_failed', 'workspace_select_tenant_title', 'workspace_select_tenant_hint'];
   for (const key of keys) {
-    const occurrences = js.split(`${key}:`).length - 1;
+    const occurrences = translationsJs.split(`${key}:`).length - 1;
     assert.ok(occurrences >= 2, `${key} must exist in en and ar tables (found ${occurrences})`);
   }
   assert.match(html, /data-i18n="chat_page_missing">No dedicated chat page exists for this agent yet/);

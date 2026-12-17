@@ -15,17 +15,20 @@ const SCAN_PATHS = ['public/js/dashboard_new.js', 'public/js/dashboard-idea-coun
 const dashboardScript = SCAN_PATHS
   .map((rel) => fs.readFileSync(path.join(workspace, rel), 'utf8').replace(/\r\n/g, '\n'))
   .join('\n');
+const translationsScript = fs
+  .readFileSync(path.join(workspace, 'public', 'js', 'dashboard-translations.js'), 'utf8')
+  .replace(/\r\n/g, '\n');
 const councilChunk = fs
   .readFileSync(path.join(workspace, 'public', 'js', 'dashboard-idea-council.js'), 'utf8')
   .replace(/\r\n/g, '\n');
 
 function keysInTranslationSection(language) {
-  const start = dashboardScript.indexOf(`    ${language}: {`);
-  const nextLanguage = language === 'en' ? '    ar: {' : '\n  };\n\n  // Helper: Get JWT token from storage';
-  const end = dashboardScript.indexOf(nextLanguage, start + 1);
+  const start = translationsScript.indexOf(`    ${language}: {`);
+  const nextLanguage = language === 'en' ? '    ar: {' : '\n    }\n};';
+  const end = translationsScript.indexOf(nextLanguage, start + 1);
   assert.notEqual(start, -1, `Missing ${language} translation section`);
   assert.notEqual(end, -1, `Could not delimit ${language} translation section`);
-  return new Set([...dashboardScript.slice(start, end).matchAll(/^\s{6}([a-z][a-z0-9_]*):/gm)].map((match) => match[1]));
+  return new Set([...translationsScript.slice(start, end).matchAll(/^\s{6}([a-z][a-z0-9_]*):/gm)].map((match) => match[1]));
 }
 
 function markupTranslationKeys(attribute) {
@@ -37,7 +40,7 @@ function markupTranslationKeys(attribute) {
 
 function extractTranslationSection(source, language) {
   const start = source.indexOf(`    ${language}: {`);
-  const nextLanguage = language === 'en' ? '    ar: {' : '\n  };\n\n  // Helper: Get JWT token from storage';
+  const nextLanguage = language === 'en' ? '    ar: {' : '\n    }\n};';
   const end = source.indexOf(nextLanguage, start + 1);
   assert.notEqual(start, -1, `Missing ${language} translation section`);
   assert.notEqual(end, -1, `Could not delimit ${language} translation section`);
@@ -157,7 +160,7 @@ test('dashboard English and Arabic dictionaries have full parity', () => {
 
 test('dashboard dictionaries carry no empty values', () => {
   for (const language of ['en', 'ar']) {
-    const empty = findEmptyValuedKeys(parseSectionEntries(extractTranslationSection(dashboardScript, language)));
+    const empty = findEmptyValuedKeys(parseSectionEntries(extractTranslationSection(translationsScript, language)));
     assert.deepEqual(empty, [], `Empty ${language} translations: ${empty.join(', ')}`);
   }
 });

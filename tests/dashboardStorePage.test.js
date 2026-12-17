@@ -8,14 +8,15 @@ const pub = path.join(__dirname, '..', 'public');
 const html = fs.readFileSync(path.join(pub, 'dashboard.html'), 'utf8');
 const code = fs.readFileSync(path.join(pub, 'js', 'dashboard-store.js'), 'utf8');
 const main = fs.readFileSync(path.join(pub, 'js', 'dashboard_new.js'), 'utf8');
+const translations = fs.readFileSync(path.join(pub, 'js', 'dashboard-translations.js'), 'utf8');
 
 test('dashboard has a Store menu item, page section and script', () => {
   assert.match(html, /data-target="page-store"/);
   assert.match(html, /<section id="page-store" class="db-page">/);
   assert.match(html, /<div id="storePageRoot">/);
   assert.match(html, /js\/dashboard-store\.js/);
-  assert.match(main, /menu_store: 'Store'/);
-  assert.match(main, /menu_store: 'المتجر'/);
+  assert.match(translations, /menu_store: 'Store'/);
+  assert.match(translations, /menu_store: 'المتجر'/);
   assert.match(main, /tabId === 'page-store'/);
 });
 

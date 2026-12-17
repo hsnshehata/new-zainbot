@@ -15,6 +15,9 @@ const html = fs.readFileSync(path.join(workspace, 'public', 'dashboard.html'), '
 const script = fs
   .readFileSync(path.join(workspace, 'public', 'js', 'dashboard_new.js'), 'utf8')
   .replace(/\r\n/g, '\n');
+const translationsScript = fs
+  .readFileSync(path.join(workspace, 'public', 'js', 'dashboard-translations.js'), 'utf8')
+  .replace(/\r\n/g, '\n');
 
 function sliceBetween(startMarker, endMarker) {
   const start = script.indexOf(startMarker);
@@ -104,7 +107,7 @@ test('D08 keys exist and the bundle version bumps', () => {
     'subscription_review_conflict',
     'subscription_list_error',
   ]) {
-    assert.match(script, new RegExp(`      ${key}: '[^']+'`), `missing dictionary key ${key}`);
+    assert.match(translationsScript, new RegExp(`      ${key}: '[^']+'`), `missing dictionary key ${key}`);
   }
   assert.match(html, /dashboard_new\.js\?v=[^"]+/, 'bundle carries a cache-busting version (presence only — the exact value rotates with every JS turn per §3.5)');
 });

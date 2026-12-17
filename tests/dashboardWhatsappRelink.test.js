@@ -9,6 +9,9 @@ const html = fs.readFileSync(path.join(workspace, 'public', 'dashboard.html'), '
 const script = fs
   .readFileSync(path.join(workspace, 'public', 'js', 'dashboard_new.js'), 'utf8')
   .replace(/\r\n/g, '\n');
+const translationsScript = fs
+  .readFileSync(path.join(workspace, 'public', 'js', 'dashboard-translations.js'), 'utf8')
+  .replace(/\r\n/g, '\n');
 
 const BANNER_KEYS = [
   'wa_relink_banner_title',
@@ -18,18 +21,21 @@ const BANNER_KEYS = [
 ];
 
 function keysInTranslationSection(language) {
-  const start = script.indexOf(`    ${language}: {`);
-  const nextLanguage = language === 'en' ? '    ar: {' : '\n  };\n\n  // Helper: Get JWT token from storage';
-  const end = script.indexOf(nextLanguage, start + 1);
+  const start = translationsScript.indexOf(`    ${language}: {`);
+  const nextLanguage = language === 'en' ? '    ar: {' : '\n    }\n};';
+  const end = translationsScript.indexOf(nextLanguage, start + 1);
   assert.notEqual(start, -1, `Missing ${language} translation section`);
   assert.notEqual(end, -1, `Could not delimit ${language} translation section`);
-  return new Set([...script.slice(start, end).matchAll(/^\s{6}([a-z][a-z0-9_]*):/gm)].map((match) => match[1]));
+  return new Set([...translationsScript.slice(start, end).matchAll(/^\s{6}([a-z][a-z0-9_]*):/gm)].map((match) => match[1]));
 }
 
 function valueOfKey(language, key) {
-  const start = script.indexOf(`    ${language}: {`);
-  const nextLanguage = language === 'en' ? '    ar: {' : '\n  };\n\n  // Helper: Get JWT token from storage';
-  const section = script.slice(start, script.indexOf(nextLanguage, start + 1));
+  const start = translationsScript.indexOf(`    ${language}: {`);
+  const nextLanguage = language === 'en' ? '    ar: {' : '\n    }\n};';
+  const end = translationsScript.indexOf(nextLanguage, start + 1);
+  assert.notEqual(start, -1, `Missing ${language} translation section`);
+  assert.notEqual(end, -1, `Could not delimit ${language} translation section`);
+  const section = translationsScript.slice(start, end);
   const match = section.match(new RegExp(`^\\s{6}${key}: '(.*)',?$`, 'm'));
   assert.ok(match, `Missing ${language}.${key}`);
   return match[1];

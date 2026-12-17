@@ -14,6 +14,9 @@ const workspace = path.resolve(__dirname, '..');
 const chunkPath = path.join(workspace, 'public', 'js', 'dashboard-idea-council.js');
 const chunkSource = fs.readFileSync(chunkPath, 'utf8');
 const dashboardSource = fs.readFileSync(path.join(workspace, 'public', 'js', 'dashboard_new.js'), 'utf8');
+const translationsSource = fs
+  .readFileSync(path.join(workspace, 'public', 'js', 'dashboard-translations.js'), 'utf8')
+  .replace(/\r\n/g, '\n');
 const dashboardHtml = fs.readFileSync(path.join(workspace, 'public', 'dashboard.html'), 'utf8');
 
 // ---------- minimal fake DOM (no jsdom in this repo) ----------
@@ -356,11 +359,12 @@ test('every t() key + idea_* literal in the chunk exists in both dictionaries', 
   refs.delete('idea_report');
   assert.ok(refs.size > 80, `expected the moved key surface (got ${refs.size})`);
   for (const lang of ['en', 'ar']) {
-    const start = dashboardSource.indexOf(`    ${lang}: {`);
+    const start = translationsSource.indexOf(`    ${lang}: {`);
     assert.notEqual(start, -1, `missing ${lang} dictionary`);
-    const endMarker = lang === 'en' ? '    ar: {' : '  };\n\n  // Helper: Get JWT token from storage';
-    const end = dashboardSource.indexOf(endMarker, start + 1);
-    const section = dashboardSource.slice(start, end);
+    const endMarker = lang === 'en' ? '    ar: {' : '\n    }\n};';
+    const end = translationsSource.indexOf(endMarker, start + 1);
+    assert.notEqual(end, -1, `missing ${lang} dictionary end`);
+    const section = translationsSource.slice(start, end);
     const missing = [...refs].filter((k) => !section.includes(`${k}:`));
     assert.deepEqual(missing, [], `chunk keys missing from ${lang}: ${missing.join(', ')}`);
   }
