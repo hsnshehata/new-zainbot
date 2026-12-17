@@ -9,6 +9,11 @@ const dashboardHtml = fs
   .replace(/\r\n/g, '\n');
 const dashboardScript = fs
   .readFileSync(path.join(workspace, 'public', 'js', 'dashboard_new.js'), 'utf8')
+  // The translation dictionaries moved to their own file in the dashboard perf split.
+  .concat(fs.readFileSync(path.join(workspace, 'public', 'js', 'dashboard-translations.js'), 'utf8'))
+  .replace(/\r\n/g, '\n');
+const translationsScript = fs
+  .readFileSync(path.join(workspace, 'public', 'js', 'dashboard-translations.js'), 'utf8')
   .replace(/\r\n/g, '\n');
 const loginCss = fs
   .readFileSync(path.join(workspace, 'public', 'css', 'login.css'), 'utf8')
@@ -107,12 +112,12 @@ test('no fixed inline width over 390px on key layout shells', () => {
 
 // (4) Same translation-key contract as dashboardTranslations.test.js.
 function keysInTranslationSection(language) {
-  const start = dashboardScript.indexOf(`    ${language}: {`);
-  const nextLanguage = language === 'en' ? '    ar: {' : '\n  };\n\n  // Helper: Get JWT token from storage';
-  const end = dashboardScript.indexOf(nextLanguage, start + 1);
+  const start = translationsScript.indexOf(`    ${language}: {`);
+  const nextLanguage = language === 'en' ? '    ar: {' : '\n    }\n};';
+  const end = translationsScript.indexOf(nextLanguage, start + 1);
   assert.notEqual(start, -1, `Missing ${language} translation section`);
   assert.notEqual(end, -1, `Could not delimit ${language} translation section`);
-  return new Set([...dashboardScript.slice(start, end).matchAll(/^\s{6}([a-z][a-z0-9_]*):/gm)].map((match) => match[1]));
+  return new Set([...translationsScript.slice(start, end).matchAll(/^\s{6}([a-z][a-z0-9_]*):/gm)].map((match) => match[1]));
 }
 
 function markupTranslationKeys(attribute) {
