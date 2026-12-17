@@ -87,7 +87,9 @@ test('daily digest only reaches recipients subscribed to it', async () => {
 
 test('dashboard modal offers the new alert types in both languages', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'dashboard.html'), 'utf8');
-  const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'dashboard_new.js'), 'utf8');
+  // The translation dictionaries moved to their own file in the dashboard perf split.
+  const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'dashboard_new.js'), 'utf8')
+    + fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'dashboard-translations.js'), 'utf8');
   for (const value of ['handoff', 'urgent_complaint', 'daily_digest', 'low_stock']) {
     assert.match(html, new RegExp(`name="recipientEvents" value="${value}"`));
     const key = `ev_${value}`;
