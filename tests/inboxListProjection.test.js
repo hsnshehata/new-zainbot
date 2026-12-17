@@ -514,7 +514,7 @@ test('GET /api/messages/:botId caps Graph lookups, batches bulkWrite to MongoDB,
   assert.equal(res1.status, 200);
   assert.deepEqual(
     Object.keys(res1.body).sort(),
-    ['conversations', 'currentPage', 'totalConversations', 'totalPages']
+    ['conversations', 'currentPage', 'hasMore', 'nextCursor', 'totalConversations', 'totalPages']
   );
   assert.equal(res1.body.totalConversations, 8);
   assert.equal(res1.body.currentPage, 1);

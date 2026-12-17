@@ -478,7 +478,7 @@ test('GET /api/messages/:botId caps lookups, bounds concurrency, batches writes 
   // Exact top-level response shape preserved
   assert.deepEqual(
     Object.keys(res.body).sort(),
-    ['conversations', 'currentPage', 'totalConversations', 'totalPages']
+    ['conversations', 'currentPage', 'hasMore', 'nextCursor', 'totalConversations', 'totalPages']
   );
   assert.equal(res.body.totalConversations, 12);
   assert.equal(res.body.currentPage, 1);

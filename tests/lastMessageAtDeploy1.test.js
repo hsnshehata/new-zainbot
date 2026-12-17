@@ -525,7 +525,7 @@ test('atomic updateOne $push paths (copilotService & assistantWriteTools) update
   );
 });
 
-test('GUARD: no file under server/routes or server/controllers references Conversation.lastMessageAt (deploy 1 cannot become deploy 2)', () => {
+test('GUARD: routes and controllers may read lastMessageAt but never write it, and only behind the sort flag', () => {
   const repoRoot = path.resolve(__dirname, '..');
   const dirsToScan = [
     path.join(repoRoot, 'server', 'routes'),
@@ -544,7 +544,7 @@ test('GUARD: no file under server/routes or server/controllers references Conver
     });
   }
 
-  const violations = [];
+  const writeViolations = [];
   for (const dir of dirsToScan) {
     for (const filePath of collectJsFiles(dir)) {
       const relPath = path.relative(repoRoot, filePath).split(path.sep).join('/');
@@ -561,13 +561,34 @@ test('GUARD: no file under server/routes or server/controllers references Conver
         continue;
       }
 
-      violations.push(relPath);
+      // Deploy 2 reads the field. The write side stays in the model hook and the
+      // two $push paths in server/services, so a route or controller that writes
+      // it is a regression, not a feature.
+      const writesField =
+        /\$(set|max|min|inc|push)[^;]{0,200}lastMessageAt/.test(source) ||
+        /\blastMessageAt\s*=(?!=)/.test(source);
+
+      if (writesField) writeViolations.push(relPath);
     }
   }
 
   assert.deepEqual(
-    violations,
+    writeViolations,
     [],
-    `Deploy 1 must not reference lastMessageAt in routes or controllers; found in: ${violations.join(', ')}`
+    `Routes and controllers must not write lastMessageAt; found in: ${writeViolations.join(', ')}`
   );
+
+  // Any reader must sit behind the flag, so merging the branch changes no inbox
+  // until the backfill has run and the flag is turned on deliberately.
+  const controllerSource = fs.readFileSync(
+    path.join(repoRoot, 'server', 'controllers', 'messagesController.js'),
+    'utf8'
+  );
+  const routeSource = fs.readFileSync(
+    path.join(repoRoot, 'server', 'routes', 'messages.js'),
+    'utf8'
+  );
+
+  assert.match(controllerSource, /INBOX_LAST_MESSAGE_AT_SORT === 'on'/);
+  assert.match(routeSource, /INBOX_LAST_MESSAGE_AT_SORT === 'on'/);
 });
