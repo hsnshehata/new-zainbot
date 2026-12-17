@@ -13,8 +13,92 @@ const { describeGraphFailure, describeCaughtError } = require('../services/metaS
 const { getBotAccessFilter, loadAccessibleBot } = require("../middleware/botAccess");
 const { deliverReply: deliverManualReply } = require("../services/channelDeliveryService");
 
-// دالة لجلب اسم المستخدم من فيسبوك، إنستجرام، أو واتساب
-async function getSocialUsername(userId, bot, platform) {
+const SOCIAL_USERNAME_PLACEHOLDERS = new Set(["مستخدم فيسبوك", "مستخدم إنستجرام"]);
+const ENRICH_MAX_PER_REQUEST = 5;
+const ENRICH_CONCURRENCY = 3;
+const ENRICH_FAILURE_COOLDOWN_MS = 5 * 60 * 1000;
+const ENRICH_COOLDOWN_MAX_ENTRIES = 1000;
+
+// Short-lived, bounded, self-expiring in-memory cooldown for failed or
+// placeholder-only username lookups. Keyed by `${botId}:${platform}:${convId}`
+// -> expiry timestamp (ms). No background timers; expired entries purge lazily.
+const usernameLookupCooldown = new Map();
+
+function isPlaceholderUsername(username) {
+  return !username || SOCIAL_USERNAME_PLACEHOLDERS.has(username);
+}
+
+function getCooldownKey(bot, platform, conv) {
+  const botKey = bot && bot._id ? String(bot._id) : "";
+  const convKey = conv && conv._id ? String(conv._id) : String((conv && conv.userId) || "");
+  return `${botKey}:${platform}:${convKey}`;
+}
+
+function isInFailureCooldown(key, now = Date.now()) {
+  const expiresAt = usernameLookupCooldown.get(key);
+  if (expiresAt === undefined) return false;
+  if (expiresAt <= now) {
+    usernameLookupCooldown.delete(key);
+    return false;
+  }
+  return true;
+}
+
+function recordFailureCooldown(key, now = Date.now(), ttlMs = ENRICH_FAILURE_COOLDOWN_MS) {
+  usernameLookupCooldown.delete(key);
+  if (usernameLookupCooldown.size >= ENRICH_COOLDOWN_MAX_ENTRIES) {
+    for (const [k, exp] of usernameLookupCooldown) {
+      if (exp <= now) {
+        usernameLookupCooldown.delete(k);
+      }
+    }
+    while (usernameLookupCooldown.size >= ENRICH_COOLDOWN_MAX_ENTRIES) {
+      const oldestKey = usernameLookupCooldown.keys().next().value;
+      if (oldestKey === undefined) break;
+      usernameLookupCooldown.delete(oldestKey);
+    }
+  }
+  usernameLookupCooldown.set(key, now + ttlMs);
+}
+
+function resolveLookupPlatform(type, bot) {
+  if (!bot) return null;
+  if (type === "facebook" && decryptChannelToken(bot.facebookApiKey)) {
+    return "facebook";
+  }
+  if (type === "instagram" && decryptChannelToken(bot.instagramApiKey)) {
+    return "instagram";
+  }
+  if (type === "whatsapp" && decryptChannelToken(bot.whatsappApiKey)) {
+    return "whatsapp";
+  }
+  return null;
+}
+
+async function runWithConcurrency(items, concurrency, worker) {
+  if (items.length === 0) return [];
+  const limit = Math.max(1, Math.min(concurrency, items.length));
+  const results = new Array(items.length);
+  let nextIndex = 0;
+
+  async function runWorker() {
+    while (nextIndex < items.length) {
+      const currentIndex = nextIndex;
+      nextIndex += 1;
+      results[currentIndex] = await worker(items[currentIndex], currentIndex);
+    }
+  }
+
+  await Promise.all(Array.from({ length: limit }, () => runWorker()));
+  return results;
+}
+
+// دالة داخلية لجلب اسم المستخدم مع إرجاع حالة النجاح/الفشل
+async function lookupSocialUsername(userId, bot, platform) {
+  const fallback =
+    platform === "whatsapp"
+      ? userId.replace("whatsapp_", "")
+      : "مستخدم فيسبوك";
   try {
     let accessToken =
       platform === "facebook"
@@ -51,14 +135,10 @@ async function getSocialUsername(userId, bot, platform) {
         attempt = "إنستجرام (المحاولة الثانية)";
         if (!accessToken) {
           logger.error("❌ لم يتم العثور على توكن إنستجرام أيضاً لهذا البوت", { botId: bot._id });
-          return platform === "whatsapp"
-            ? userId.replace("whatsapp_", "")
-            : "مستخدم فيسبوك";
+          return { username: fallback, ok: false };
         }
       } else {
-        return platform === "whatsapp"
-          ? userId.replace("whatsapp_", "")
-          : "مستخدم فيسبوك";
+        return { username: fallback, ok: false };
       }
     }
 
@@ -90,7 +170,7 @@ async function getSocialUsername(userId, bot, platform) {
       throw err;
     }
 
-    if (response.error) {
+    if (response && response.error) {
       logger.error("❌ خطأ في استجابة API لجلب الاسم", {
         cleanUserId,
         attempt,
@@ -104,7 +184,7 @@ async function getSocialUsername(userId, bot, platform) {
         attempt = "إنستجرام (المحاولة الثانية)";
         if (!accessToken) {
           logger.error("❌ لم يتم العثور على توكن إنستجرام لهذا البوت", { botId: bot._id });
-          return "مستخدم فيسبوك";
+          return { username: "مستخدم فيسبوك", ok: false };
         }
 
         let retryResponse;
@@ -113,37 +193,123 @@ async function getSocialUsername(userId, bot, platform) {
           retryResponse = res.data;
         } catch (err) {
           logger.error("❌ خطأ في طلب API لجلب الاسم (محاولة ثانية)", { cleanUserId, attempt, ...describeGraphFailure(err) });
-          return "مستخدم فيسبوك";
+          return { username: "مستخدم فيسبوك", ok: false };
         }
 
-        if (retryResponse.error) {
+        if (retryResponse && retryResponse.error) {
           logger.error("❌ خطأ في استجابة API لجلب الاسم (محاولة ثانية)", {
             cleanUserId,
             attempt,
             ...describeGraphFailure({ data: retryResponse }),
           });
-          return "مستخدم فيسبوك";
+          return { username: "مستخدم فيسبوك", ok: false };
         }
-        logger.info("✅ تم جلب الاسم بنجاح (محاولة ثانية)", { cleanUserId, attempt, name: retryResponse.name });
-        return retryResponse.name || "مستخدم فيسبوك";
+        const retryName = typeof retryResponse?.name === "string" ? retryResponse.name.trim() : "";
+        logger.info("✅ تم جلب الاسم بنجاح (محاولة ثانية)", { cleanUserId, attempt, name: retryResponse?.name });
+        if (retryName) {
+          return { username: retryName, ok: true };
+        }
+        return { username: "مستخدم فيسبوك", ok: false };
       }
-      return platform === "whatsapp" ? cleanUserId : "مستخدم فيسبوك";
+      return { username: platform === "whatsapp" ? cleanUserId : "مستخدم فيسبوك", ok: false };
     }
 
+    const rawResolved =
+      platform === "whatsapp"
+        ? response?.data?.[0]?.phone_number
+        : response?.name;
+    const resolvedName = typeof rawResolved === "string" ? rawResolved.trim() : "";
     logger.info("✅ تم جلب الاسم بنجاح", {
       cleanUserId,
       attempt,
-      name: platform === "whatsapp" ? response.data?.[0]?.phone_number : response.name,
+      name: rawResolved,
     });
-    return platform === "whatsapp"
-      ? response.data[0]?.phone_number || cleanUserId
-      : response.name || "مستخدم فيسبوك";
+    if (resolvedName) {
+      return { username: resolvedName, ok: true };
+    }
+    return { username: platform === "whatsapp" ? cleanUserId : "مستخدم فيسبوك", ok: false };
   } catch (err) {
     logger.error("❌ خطأ في جلب اسم المستخدم", { userId, platform, ...describeGraphFailure(err) });
-    return platform === "whatsapp"
-      ? userId.replace("whatsapp_", "")
-      : "مستخدم فيسبوك";
+    return { username: fallback, ok: false };
   }
+}
+
+// دالة لجلب اسم المستخدم من فيسبوك، إنستجرام، أو واتساب
+async function getSocialUsername(userId, bot, platform) {
+  const { username } = await lookupSocialUsername(userId, bot, platform);
+  return username;
+}
+
+async function enrichConversationUsernames(conversations, bot, type) {
+  const platform = resolveLookupPlatform(type, bot);
+  const now = Date.now();
+
+  const toEnrich = [];
+  if (platform) {
+    for (let i = 0; i < conversations.length && toEnrich.length < ENRICH_MAX_PER_REQUEST; i++) {
+      const conv = conversations[i];
+      if (!isPlaceholderUsername(conv.username)) continue;
+      const cooldownKey = getCooldownKey(bot, platform, conv);
+      if (isInFailureCooldown(cooldownKey, now)) continue;
+      toEnrich.push({ index: i, conv, cooldownKey });
+    }
+  }
+
+  const resolvedByIndex = new Map();
+  const bulkOps = [];
+
+  if (toEnrich.length > 0) {
+    const outcomes = await runWithConcurrency(
+      toEnrich,
+      ENRICH_CONCURRENCY,
+      async (item) => {
+        const lookup = await lookupSocialUsername(item.conv.userId, bot, platform);
+        return { item, lookup };
+      }
+    );
+
+    const completedAt = Date.now();
+    for (const { item, lookup } of outcomes) {
+      const { index, conv, cooldownKey } = item;
+      const resolved = lookup && lookup.ok ? lookup.username : null;
+      const usable =
+        Boolean(resolved) &&
+        !isPlaceholderUsername(resolved) &&
+        resolved !== conv.username;
+
+      if (usable) {
+        resolvedByIndex.set(index, resolved);
+        if (conv._id) {
+          bulkOps.push({
+            updateOne: {
+              filter: { _id: conv._id },
+              update: { $set: { username: resolved } },
+            },
+          });
+        }
+      } else {
+        recordFailureCooldown(cooldownKey, completedAt);
+      }
+    }
+
+    if (bulkOps.length > 0) {
+      try {
+        await Conversation.bulkWrite(bulkOps, { ordered: false });
+      } catch (writeErr) {
+        logger.warn("conversation_username_bulk_write_failed", {
+          botId: bot && bot._id,
+          count: bulkOps.length,
+          ...describeCaughtError(writeErr),
+        });
+      }
+    }
+  }
+
+  return conversations.map((conv, index) => {
+    const resolved = resolvedByIndex.get(index);
+    const username = resolved || conv.username || conv.userId;
+    return { ...conv, username };
+  });
 }
 
 function parseOptionalPositiveLimit(value) {
@@ -377,25 +543,12 @@ router.get("/:botId", authenticate, loadAccessibleBot, async (req, res) => {
       limit,
     });
 
-    // إذا كان هناك استجابة من getMessages، نعدل الـ conversations لإضافة الـ username
-    const conversationsWithUsernames = await Promise.all(
-      result.conversations.map(async (conv) => {
-        let username = conv.username || conv.userId;
-        if (!conv.username || conv.username === "مستخدم فيسبوك" || conv.username === "مستخدم إنستجرام") {
-          if (type === "facebook" && decryptChannelToken(bot.facebookApiKey)) {
-            username = await getSocialUsername(conv.userId, bot, "facebook");
-          } else if (type === "instagram" && decryptChannelToken(bot.instagramApiKey)) {
-            username = await getSocialUsername(conv.userId, bot, "instagram");
-          } else if (type === "whatsapp" && bot.whatsappApiKey) {
-            username = await getSocialUsername(conv.userId, bot, "whatsapp");
-          }
-          if (username !== conv.username) {
-            conv.username = username;
-            await Conversation.findByIdAndUpdate(conv._id, { username });
-          }
-        }
-        return { ...conv, username };
-      })
+    // Enrich a bounded batch of missing/placeholder usernames with limited concurrency
+    // and persist any resolved names in a single bulkWrite.
+    const conversationsWithUsernames = await enrichConversationUsernames(
+      result.conversations,
+      bot,
+      type
     );
 
     return res.status(200).json({
@@ -602,5 +755,16 @@ router.post("/reply", authenticate, async (req, res) => {
     return res.status(500).json({ success: false, message: "خطأ في إرسال الرد" });
   }
 });
+
+router._usernameEnrichment = {
+  ENRICH_MAX_PER_REQUEST,
+  ENRICH_CONCURRENCY,
+  ENRICH_FAILURE_COOLDOWN_MS,
+  ENRICH_COOLDOWN_MAX_ENTRIES,
+  cooldownMap: usernameLookupCooldown,
+  clearCooldown: () => usernameLookupCooldown.clear(),
+  isInFailureCooldown,
+  recordFailureCooldown,
+};
 
 module.exports = router;
