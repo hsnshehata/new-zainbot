@@ -3149,7 +3149,7 @@
       const rules = faqRes;
       // The conversation feed is needed only after a saved FAQ exists.
       const trained = window.ZainBotOnboarding.progress(botRes.data, rules, []).trained;
-      const convRes = trained ? await apiFetch(`/api/messages/conversations?botId=${encodeURIComponent(botId)}`) : null;
+      const convRes = trained ? await apiFetch(`/api/messages/conversations?botId=${encodeURIComponent(botId)}&channel=web&hasTwoSided=true&limit=1`) : null;
       if (trained && (!convRes?.success || !Array.isArray(convRes.data))) throw new Error('Conversation progress unavailable');
       if (run !== onboardingRun || String(currentBot?._id) !== String(botId)) return;
       const steps = window.ZainBotOnboarding.progress(botRes.data, rules, convRes?.data || []);
@@ -3267,6 +3267,7 @@
   // persistent error with a READ-only retry. With no bot, selection resets
   // and the composer disables instead of stranding a dead draft.
   let inboxRun = 0;
+  let selectChatRun = 0;
   function setComposerEnabled(on) {
     const input = document.getElementById('chatReplyInput');
     const send = document.getElementById('chatSendBtn');
@@ -3276,6 +3277,7 @@
     if (toggle) toggle.disabled = !on;
   }
   function resetInboxForNoBot() {
+    selectChatRun++;
     selectedConversationId = null;
     conversations = [];
     copilotDraftsByConvId.clear();
@@ -3321,6 +3323,7 @@
         }
         startCopilotPolling();
       } else if (res && res.success) {
+        selectChatRun++;
         conversations = [];
         selectedConversationId = null;
         copilotDraftsByConvId.clear();
@@ -3362,7 +3365,9 @@
       const item = document.createElement('div');
       item.className = `chat-item ${selectedConversationId === chat._id ? 'active' : ''}`;
       
-      const lastMsgObj = chat.messages && chat.messages.length > 0 ? chat.messages[chat.messages.length - 1] : null;
+      const lastMsgObj = (chat.messages && chat.messages.length > 0)
+        ? chat.messages[chat.messages.length - 1]
+        : (chat.lastMessage || null);
       const lastMsg = lastMsgObj ? (lastMsgObj.content || lastMsgObj.text || lastMsgObj.message || '') : '';
       let channelIcon = 'fa-globe';
       let channelColor = 'var(--cyan)';
@@ -3404,28 +3409,12 @@
     updatePendingDraftsBadges();
   }
 
-  async function selectChat(chat) {
-    selectedConversationId = chat._id;
-    renderChatList(); // refresh active state
-
-    const t = translations[currentLanguage] || translations.en;
-    document.getElementById('chatActiveUser').removeAttribute('data-i18n');
-    document.getElementById('chatActiveChannel').removeAttribute('data-i18n');
-    document.getElementById('chatActiveUser').textContent = chat.username || t.inbox_default_name;
-    document.getElementById('chatActiveChannel').textContent = chat.channel ? chat.channel.toUpperCase() : t.inbox_default_channel;
-
-    // Enable inputs
-    document.getElementById('chatReplyInput').removeAttribute('disabled');
-    document.getElementById('chatSendBtn').removeAttribute('disabled');
-    const autoReplyToggle = document.getElementById('autoReplyToggle');
-    autoReplyToggle.removeAttribute('disabled');
-    autoReplyToggle.checked = chat.isHumanHandling !== true; // true when AI/Copilot active, false when handed off to human
-
-    // Render messages
+  function renderChatMessages(messages) {
     const msgContainer = document.getElementById('chatMessagesContainer');
+    if (!msgContainer) return;
     msgContainer.innerHTML = '';
 
-    (chat.messages || []).forEach(msg => {
+    (messages || []).forEach(msg => {
       const isUser = msg.role === 'user' || msg.sender === 'user';
       const textContent = msg.content || msg.text || msg.message || '';
 
@@ -3448,9 +3437,83 @@
     });
 
     msgContainer.scrollTop = msgContainer.scrollHeight;
+  }
+
+  async function selectChat(chat) {
+    const run = ++selectChatRun;
+    selectedConversationId = chat._id;
+    renderChatList(); // refresh active state
+
+    const t = translations[currentLanguage] || translations.en;
+    document.getElementById('chatActiveUser').removeAttribute('data-i18n');
+    document.getElementById('chatActiveChannel').removeAttribute('data-i18n');
+    document.getElementById('chatActiveUser').textContent = chat.username || t.inbox_default_name;
+    document.getElementById('chatActiveChannel').textContent = chat.channel ? chat.channel.toUpperCase() : t.inbox_default_channel;
+
+    // Enable inputs
+    document.getElementById('chatReplyInput').removeAttribute('disabled');
+    document.getElementById('chatSendBtn').removeAttribute('disabled');
+    const autoReplyToggle = document.getElementById('autoReplyToggle');
+    autoReplyToggle.removeAttribute('disabled');
+    autoReplyToggle.checked = chat.isHumanHandling !== true; // true when AI/Copilot active, false when handed off to human
+
     copilotEditMode = false;
     copilotEditingDraftId = null;
     renderCopilotDraftCard(chat);
+
+    const msgContainer = document.getElementById('chatMessagesContainer');
+    if (Array.isArray(chat.messages)) {
+      renderChatMessages(chat.messages);
+      return;
+    }
+
+    const botId = String(chat.botId || currentBot?._id || '');
+    const chatId = String(chat._id);
+    if (!botId || !chat.userId || (chat.messageCount === 0 && !chat.lastMessage)) {
+      chat.messages = [];
+      renderChatMessages([]);
+      return;
+    }
+
+    if (msgContainer) {
+      msgContainer.innerHTML = `<div style="padding:20px; text-align:center; color:var(--text-muted);">${escapeHtml(t.inbox_loading)}</div>`;
+    }
+
+    try {
+      const threadRes = await dashboardRequest(
+        `/api/conversations/${encodeURIComponent(botId)}/${encodeURIComponent(chat.userId)}`
+      );
+      if (run !== selectChatRun || String(selectedConversationId) !== chatId || String(currentBot?._id) !== botId) {
+        return;
+      }
+      const list = Array.isArray(threadRes) ? threadRes : (Array.isArray(threadRes?.data) ? threadRes.data : []);
+      const matched = list.find((c) => String(c._id) === chatId)
+        || list.find((c) => c.channel === chat.channel)
+        || list[0];
+      const loadedMessages = Array.isArray(matched?.messages) ? matched.messages : [];
+      chat.messages = loadedMessages;
+      if (loadedMessages.length > 0) {
+        chat.lastMessage = loadedMessages[loadedMessages.length - 1];
+        chat.messageCount = loadedMessages.length;
+      }
+      renderChatMessages(loadedMessages);
+    } catch (err) {
+      console.error('Failed to load conversation thread:', err);
+      if (run !== selectChatRun || String(selectedConversationId) !== chatId || String(currentBot?._id) !== botId) {
+        return;
+      }
+      if (msgContainer) {
+        if (window.ZainBotFeedback) {
+          window.ZainBotFeedback.renderState(
+            msgContainer,
+            { phase: 'error', key: 'inbox_load_error' },
+            { t: dashboardT, onRetry: () => selectChat(chat) }
+          );
+        } else {
+          msgContainer.innerHTML = `<div style="padding:20px; text-align:center; color:var(--red);">${escapeHtml(t.inbox_load_error)}</div>`;
+        }
+      }
+    }
   }
 
   // Handle take-over manual reply
@@ -3507,8 +3570,12 @@
     // Record into the SNAPSHOT conversation, never the currently selected one.
     const target = conversations.find(c => String(c._id) === snapshot.chatId);
     if (target) {
-      target.messages = target.messages || [];
-      target.messages.push({ role: 'assistant', content: snapshot.text, manual: true, timestamp: new Date().toISOString() });
+      const replyMsg = { role: 'assistant', sender: 'bot', content: snapshot.text, text: snapshot.text, manual: true, timestamp: new Date().toISOString() };
+      if (Array.isArray(target.messages)) {
+        target.messages.push(replyMsg);
+      }
+      target.lastMessage = replyMsg;
+      target.messageCount = (Number.isFinite(target.messageCount) ? target.messageCount : 0) + 1;
     }
     if (String(selectedConversationId) === snapshot.chatId) {
       // Clear only the sent text: a NEW draft typed meanwhile is kept.
@@ -3769,10 +3836,14 @@
     copilotDraftsByConvId.delete(String(chatId));
     const target = conversations.find((c) => String(c._id) === String(chatId));
     if (target) {
+      const sentMsg = { role: 'assistant', sender: 'bot', content: sentText, text: sentText, timestamp: new Date().toISOString() };
       target.pendingDraft = null;
       target.hasPendingDraft = false;
-      target.messages = target.messages || [];
-      target.messages.push({ role: 'assistant', content: sentText, timestamp: new Date().toISOString() });
+      if (Array.isArray(target.messages)) {
+        target.messages.push(sentMsg);
+      }
+      target.lastMessage = sentMsg;
+      target.messageCount = (Number.isFinite(target.messageCount) ? target.messageCount : 0) + 1;
     }
     if (String(selectedConversationId) === String(chatId)) {
       hideCopilotDraftCard();

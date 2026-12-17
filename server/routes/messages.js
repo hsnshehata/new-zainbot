@@ -146,26 +146,168 @@ async function getSocialUsername(userId, bot, platform) {
   }
 }
 
-// Get conversations by query param (expected by dashboard_new.js)
+function parseOptionalPositiveLimit(value) {
+  if (value === undefined || value === null || value === "") return null;
+  const parsed = Number.parseInt(String(value), 10);
+  if (!Number.isFinite(parsed) || parsed < 1) return null;
+  return Math.min(parsed, 100);
+}
+
+function isTruthyFlag(value) {
+  if (typeof value === "boolean") return value;
+  if (typeof value !== "string") return false;
+  const normalized = value.trim().toLowerCase();
+  return normalized === "true" || normalized === "1";
+}
+
+function normalizeMessagePreview(m) {
+  if (!m || typeof m !== "object") return null;
+  const role = m.role || (m.sender === "user" ? "user" : "assistant");
+  const content = m.content || m.text || m.message || "";
+  return {
+    _id: m._id,
+    messageId: m.messageId,
+    role,
+    sender: role === "user" ? "user" : "bot",
+    content,
+    text: content,
+    timestamp: m.timestamp || m.createdAt || null,
+  };
+}
+
+const CONVERSATION_SUMMARY_PROJECT = Object.freeze({
+  _id: 1,
+  botId: 1,
+  userId: 1,
+  username: 1,
+  channel: 1,
+  updatedAt: 1,
+  isHumanHandling: 1,
+  category: 1,
+  messageCount: {
+    $cond: [{ $isArray: "$messages" }, { $size: "$messages" }, 0],
+  },
+  lastMessage: {
+    $cond: [
+      {
+        $and: [
+          { $isArray: "$messages" },
+          { $gt: [{ $size: "$messages" }, 0] },
+        ],
+      },
+      { $arrayElemAt: ["$messages", -1] },
+      null,
+    ],
+  },
+});
+
+const CONVERSATION_SORT_TIMESTAMP_EXPR = Object.freeze({
+  $cond: [
+    {
+      $and: [
+        { $isArray: "$messages" },
+        { $gt: [{ $size: "$messages" }, 0] },
+      ],
+    },
+    { $max: "$messages.timestamp" },
+    null,
+  ],
+});
+
+function buildTwoSidedMessageConditions() {
+  const nonEmptyContentOrText = {
+    $or: [
+      { content: /\S/ },
+      { content: { $in: [null, ""] }, text: /\S/ },
+    ],
+  };
+  return [
+    {
+      messages: {
+        $elemMatch: {
+          $and: [
+            {
+              $or: [
+                { role: "user" },
+                { role: { $in: [null, ""] }, sender: "user" },
+              ],
+            },
+            nonEmptyContentOrText,
+          ],
+        },
+      },
+    },
+    {
+      messages: {
+        $elemMatch: {
+          $and: [
+            {
+              $or: [{ role: "assistant" }, { sender: "bot" }],
+            },
+            nonEmptyContentOrText,
+          ],
+        },
+      },
+    },
+  ];
+}
+
+// Get conversation summaries by query param (expected by dashboard_new.js)
 router.get("/conversations", authenticate, loadAccessibleBot, async (req, res) => {
   try {
     const botId = req.query.botId;
     if (!botId) {
       return res.status(400).json({ success: false, message: "botId parameter is required" });
     }
-    
+
+    const channelFilter =
+      typeof req.query.channel === "string" ? req.query.channel.trim() : "";
+    const hasTwoSided = isTruthyFlag(req.query.hasTwoSided);
+    const requestedLimit = parseOptionalPositiveLimit(req.query.limit);
+
     // Find conversations matching either ObjectId or String representation
     const idFilters = mongoose.Types.ObjectId.isValid(botId)
       ? [{ botId: new mongoose.Types.ObjectId(botId) }, { botId: String(botId) }]
       : [{ botId: String(botId) }];
 
-    const conversations = await Conversation.find({ $or: idFilters })
-      .sort({ "messages.timestamp": -1, updatedAt: -1, _id: -1 })
-      .lean();
+    const matchConditions = [{ $or: idFilters }];
+    if (channelFilter) {
+      matchConditions.push({ channel: channelFilter });
+    }
+    if (hasTwoSided) {
+      matchConditions.push(...buildTwoSidedMessageConditions());
+    }
 
-    // Enrich conversations with active pending CopilotDrafts (best-effort)
+    const matchFilter =
+      matchConditions.length === 1 ? matchConditions[0] : { $and: matchConditions };
+
+    const pipeline = [{ $match: matchFilter }];
+    if (hasTwoSided && requestedLimit) {
+      // Dedicated onboarding/existence check: short-circuit at the first match
+      // without sorting all conversations or projecting full histories.
+      pipeline.push({ $limit: requestedLimit });
+      pipeline.push({ $project: CONVERSATION_SUMMARY_PROJECT });
+    } else {
+      // Project before sorting so MongoDB only sorts lightweight summaries
+      // instead of buffering full message histories in memory.
+      pipeline.push({
+        $project: {
+          ...CONVERSATION_SUMMARY_PROJECT,
+          _sortTimestamp: CONVERSATION_SORT_TIMESTAMP_EXPR,
+        },
+      });
+      pipeline.push({ $sort: { _sortTimestamp: -1, updatedAt: -1, _id: -1 } });
+      if (requestedLimit) {
+        pipeline.push({ $limit: requestedLimit });
+      }
+      pipeline.push({ $project: { _sortTimestamp: 0 } });
+    }
+
+    const conversations = await Conversation.aggregate(pipeline);
+
+    // Enrich inbox conversations with active pending CopilotDrafts (best-effort)
     const pendingDraftByConv = new Map();
-    if (conversations.length > 0) {
+    if (conversations.length > 0 && !hasTwoSided) {
       try {
         const convIds = conversations.map((c) => c._id);
         const now = new Date();
@@ -187,28 +329,27 @@ router.get("/conversations", authenticate, loadAccessibleBot, async (req, res) =
       }
     }
 
-    // Normalize messages to ensure legacy and modern fields (role/sender, content/text) are both present
     const normalizedData = conversations.map((conv) => {
-      const normalizedMessages = (conv.messages || []).map((m) => {
-        const role = m.role || (m.sender === 'user' ? 'user' : 'assistant');
-        const content = m.content || m.text || m.message || '';
-        return {
-          _id: m._id,
-          messageId: m.messageId,
-          role,
-          sender: role === 'user' ? 'user' : 'bot',
-          content,
-          text: content,
-          timestamp: m.timestamp || m.createdAt || new Date(),
-        };
-      });
+      const lastMessage = normalizeMessagePreview(conv.lastMessage);
       const pendingDraft = pendingDraftByConv.get(String(conv._id)) || null;
-      return {
-        ...conv,
-        messages: normalizedMessages,
+      const summary = {
+        _id: conv._id,
+        botId: conv.botId,
+        userId: conv.userId,
+        username: conv.username || "",
+        channel: conv.channel,
+        updatedAt: conv.updatedAt || (lastMessage ? lastMessage.timestamp : null),
+        isHumanHandling: Boolean(conv.isHumanHandling),
+        category: conv.category || "",
+        messageCount: Number.isFinite(conv.messageCount) ? conv.messageCount : 0,
+        lastMessage,
         pendingDraft,
         hasPendingDraft: Boolean(pendingDraft),
       };
+      if (hasTwoSided) {
+        summary.hasTwoSidedReply = true;
+      }
+      return summary;
     });
 
     res.status(200).json({

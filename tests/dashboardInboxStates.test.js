@@ -94,6 +94,24 @@ test('no-bot resets selection and disables the composer', () => {
   assert.match(loader, /resetInboxForNoBot\(\)/, 'loader delegates when there is no bot');
 });
 
+test('inbox list renders lastMessage summaries and loads full thread on demand via per-conversation route', () => {
+  const list = sliceBetween('function renderChatList', 'function renderChatMessages');
+  assert.match(list, /chat\.lastMessage/, 'list preview reads projected lastMessage summary');
+
+  const select = sliceBetween('async function selectChat', '// Handle take-over manual reply');
+  assert.match(select, /selectChatRun/, 'thread fetch is generation-guarded against rapid clicks');
+  assert.match(
+    select,
+    /dashboardRequest\(\s*`\/api\/conversations\/\$\{encodeURIComponent\(botId\)\}\/\$\{encodeURIComponent\(chat\.userId\)\}`/,
+    'opening a chat fetches the full thread from GET /api/conversations/:botId/:userId'
+  );
+  assert.match(select, /onRetry: \(\) => selectChat\(chat\)/, 'failed thread load surfaces retry');
+
+  const reply = sliceBetween('async function postManualReply', 'async function sendManualReply');
+  assert.match(reply, /target\.lastMessage = replyMsg/, 'manual reply updates summary lastMessage');
+  assert.match(reply, /target\.messageCount =/, 'manual reply increments summary messageCount');
+});
+
 // ---------- (d) manual reply ----------
 
 test('manual reply is single-flight with a bot/chat/text snapshot', () => {
