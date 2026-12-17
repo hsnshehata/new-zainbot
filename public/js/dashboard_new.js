@@ -288,6 +288,67 @@
     }
   }
 
+  /* <zainbot-dashboard-skeletons> */
+  function escapeSkeletonHtml(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function renderConversationSkeletonRows(count = 5) {
+    const rowCount = Math.max(1, Number(count) || 5);
+    const nameWidths = [56, 48, 64, 52, 60];
+    const previewWidths = [82, 68, 76, 86, 62];
+    const rows = [];
+    for (let i = 0; i < rowCount; i++) {
+      const nw = nameWidths[i % nameWidths.length];
+      const pw = previewWidths[i % previewWidths.length];
+      rows.push(
+        `<div class="skeleton-chat-row">` +
+          `<span class="skeleton-block skeleton-chat-avatar"></span>` +
+          `<div class="skeleton-chat-details">` +
+            `<span class="skeleton-block skeleton-chat-name" style="width:${nw}%;"></span>` +
+            `<span class="skeleton-block skeleton-chat-preview" style="width:${pw}%;"></span>` +
+          `</div>` +
+        `</div>`
+      );
+    }
+    return `<div class="skeleton-list" aria-hidden="true">${rows.join('')}</div>`;
+  }
+
+  function renderThreadSkeletonBubbles(count = 4) {
+    const bubbleCount = Math.max(1, Number(count) || 4);
+    const presets = [
+      { side: 'incoming', width: 60, height: 66 },
+      { side: 'outgoing', width: 42, height: 42 },
+      { side: 'incoming', width: 54, height: 44 },
+      { side: 'outgoing', width: 48, height: 64 }
+    ];
+    const bubbles = [];
+    for (let i = 0; i < bubbleCount; i++) {
+      const preset = presets[i % presets.length];
+      bubbles.push(
+        `<div class="skeleton-bubble-row skeleton-bubble-row--${preset.side}">` +
+          `<div class="skeleton-block skeleton-bubble skeleton-bubble--${preset.side}" style="width:${preset.width}%; height:${preset.height}px;"></div>` +
+        `</div>`
+      );
+    }
+    return `<div class="skeleton-thread" aria-hidden="true">${bubbles.join('')}</div>`;
+  }
+
+  function renderStatSkeletonValue() {
+    return '<span class="skeleton-block skeleton-stat-value" aria-hidden="true"></span>';
+  }
+
+  function renderLoadingSkeletonContainer(skeletonMarkup, labelText) {
+    const label = escapeSkeletonHtml(labelText);
+    return `<div class="skeleton-status" role="status"><span class="sr-only" aria-live="polite">${label}</span>${skeletonMarkup}</div>`;
+  }
+  /* </zainbot-dashboard-skeletons> */
+
   // Language translation handler
   // C02 review Low-1: every render below uses the NORMALIZED value, never the raw param.
   function applyLanguage(lang) {
@@ -786,12 +847,62 @@
   // replies (slow bot A never paints over selected bot B). Failed stats are
   // never written — previous values (or the initial "—") stay, with an error
   // announcement instead of fake zero stats.
+  const OVERVIEW_STAT_IDS = ['statConversations', 'statMessages', 'statConnectedChannels', 'statTrainingRules'];
+  function setOverviewStatsLoading(isLoading, includeChannels) {
+    const grid = document.querySelector('#page-overview .stats-grid');
+    if (grid) {
+      grid.setAttribute('aria-busy', isLoading ? 'true' : 'false');
+      const existingStatus = grid.querySelector('.skeleton-stats-sr');
+      if (isLoading) {
+        if (!existingStatus) {
+          const statusEl = document.createElement('span');
+          statusEl.className = 'sr-only skeleton-stats-sr';
+          statusEl.setAttribute('role', 'status');
+          statusEl.setAttribute('aria-live', 'polite');
+          statusEl.textContent = dashboardT('feedback_loading');
+          grid.appendChild(statusEl);
+        }
+      } else if (existingStatus) {
+        existingStatus.remove();
+      }
+    }
+    if (!isLoading) return;
+    const ids = includeChannels ? OVERVIEW_STAT_IDS : ['statConversations', 'statMessages', 'statTrainingRules'];
+    ids.forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (!el.querySelector('.skeleton-stat-value')) {
+        el.dataset.prevStatValue = el.textContent || '—';
+      }
+      el.innerHTML = renderStatSkeletonValue();
+    });
+  }
+  function clearOverviewStatSnapshots() {
+    OVERVIEW_STAT_IDS.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el && el.dataset) delete el.dataset.prevStatValue;
+    });
+    setOverviewStatsLoading(false);
+  }
+  function restoreOverviewStatSnapshots() {
+    OVERVIEW_STAT_IDS.forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (el.querySelector('.skeleton-stat-value')) {
+        el.textContent = el.dataset.prevStatValue || '—';
+      }
+      if (el.dataset) delete el.dataset.prevStatValue;
+    });
+    setOverviewStatsLoading(false);
+  }
+
   let overviewRun = 0;
   async function loadOverviewData() {
     loadOnboarding();
     if (!currentBot) return;
     const run = ++overviewRun;
     const botId = String(currentBot._id);
+    setOverviewStatsLoading(true, String(channelStatusSnapshot?.botId) !== botId);
 
     try {
       // Fetch stats
@@ -806,6 +917,7 @@
 
       await refreshChannelStatuses(currentBot);
       if (run !== overviewRun || String(currentBot?._id) !== botId) return;
+      clearOverviewStatSnapshots();
       document.getElementById('overviewActiveBot').textContent = currentBot.name || '—';
       document.getElementById('overviewAutoReply').textContent = (translations[currentLanguage] || translations.en)[currentBot.autoReplyEnabled === false ? 'status_disabled' : 'status_enabled'];
 
@@ -846,6 +958,7 @@
     } catch (e) {
       console.error(e);
       if (run !== overviewRun || String(currentBot?._id) !== botId) return;
+      restoreOverviewStatSnapshots();
       notifyDashboard('error', 'overview_stats_failed');
     }
   }
@@ -893,10 +1006,12 @@
       return;
     }
     const botId = String(currentBot._id);
-    if (window.ZainBotFeedback) {
-      window.ZainBotFeedback.renderState(chatListContainer, { phase: 'loading', key: 'inbox_loading' }, { t: dashboardT });
-    } else {
-      chatListContainer.innerHTML = `<div style="padding:20px; text-align:center; color:var(--text-muted);">${t.inbox_loading}</div>`;
+    if (chatListContainer) {
+      chatListContainer.setAttribute('aria-busy', 'true');
+      chatListContainer.innerHTML = renderLoadingSkeletonContainer(
+        renderConversationSkeletonRows(5),
+        dashboardT('inbox_loading')
+      );
     }
 
     try {
@@ -923,6 +1038,7 @@
         if (window.ZainBotFeedback) {
           window.ZainBotFeedback.renderState(chatListContainer, { phase: 'empty', key: 'inbox_empty' }, { t: dashboardT });
         } else {
+          chatListContainer.setAttribute('aria-busy', 'false');
           chatListContainer.innerHTML = `<div style="padding:20px; text-align:center; color:var(--text-muted);">${t.inbox_empty}</div>`;
         }
       } else {
@@ -934,6 +1050,7 @@
       if (window.ZainBotFeedback) {
         window.ZainBotFeedback.renderState(chatListContainer, { phase: 'error', key: 'inbox_load_error' }, { t: dashboardT, onRetry: () => loadInboxData() });
       } else {
+        chatListContainer.setAttribute('aria-busy', 'false');
         chatListContainer.innerHTML = `<div style="padding:20px; text-align:center; color:var(--red);">${t.inbox_load_error}</div>`;
       }
     }
@@ -941,6 +1058,7 @@
 
   function renderChatList() {
     const chatListContainer = document.getElementById('chatListContainer');
+    chatListContainer.setAttribute('aria-busy', 'false');
     chatListContainer.innerHTML = '';
     const t = translations[currentLanguage] || translations.en;
 
@@ -1001,6 +1119,7 @@
   function renderChatMessages(messages) {
     const msgContainer = document.getElementById('chatMessagesContainer');
     if (!msgContainer) return;
+    msgContainer.setAttribute('aria-busy', 'false');
     msgContainer.innerHTML = '';
 
     (messages || []).forEach(msg => {
@@ -1065,7 +1184,11 @@
     }
 
     if (msgContainer) {
-      msgContainer.innerHTML = `<div style="padding:20px; text-align:center; color:var(--text-muted);">${escapeHtml(t.inbox_loading)}</div>`;
+      msgContainer.setAttribute('aria-busy', 'true');
+      msgContainer.innerHTML = renderLoadingSkeletonContainer(
+        renderThreadSkeletonBubbles(4),
+        dashboardT('inbox_loading')
+      );
     }
 
     try {
@@ -1099,6 +1222,7 @@
             { t: dashboardT, onRetry: () => selectChat(chat) }
           );
         } else {
+          msgContainer.setAttribute('aria-busy', 'false');
           msgContainer.innerHTML = `<div style="padding:20px; text-align:center; color:var(--red);">${escapeHtml(t.inbox_load_error)}</div>`;
         }
       }
@@ -2008,7 +2132,7 @@
     const botId = String(bot._id);
     if (String(channelStatusSnapshot?.botId) !== botId) {
       const count = document.getElementById('statConnectedChannels');
-      if (count) count.textContent = '—';
+      if (count) count.innerHTML = renderStatSkeletonValue();
       for (const channel of ['whatsapp', 'facebook', 'instagram', 'telegram']) {
         const label = document.querySelector(`#channel-card-${channel} .channel-status`);
         if (label) label.textContent = (translations[currentLanguage] || translations.en).chan_status_checking;
