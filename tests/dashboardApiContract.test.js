@@ -333,6 +333,71 @@ test('messages conversations supports cheap filtered+limited onboarding probe wi
   assert.equal(item.messages, undefined);
 });
 
+test('daily messages requires authentication and enforces bot ownership', async () => {
+  const unauthRes = await supertest(app).get(`/api/messages/daily/${OTHER_BOT_ID}`);
+  assert.equal(unauthRes.status, 401);
+
+  stubAuthenticatedUser(fakeUserDoc());
+  Bot.findOne = async () => null;
+
+  const foreignRes = await supertest(app)
+    .get(`/api/messages/daily/${OTHER_BOT_ID}?startDate=2026-12-11&endDate=2026-12-17`)
+    .set('Authorization', `Bearer ${ownerToken()}`);
+  assert.equal(foreignRes.status, 404);
+  assert.equal(foreignRes.body.error, 'BOT_NOT_FOUND');
+});
+
+test('daily messages aggregates in Mongo without Conversation.find and zero-fills requested range', async () => {
+  stubAuthenticatedUser(fakeUserDoc());
+  Bot.findOne = async () => ({ _id: OTHER_BOT_ID, userId: OWNER_ID });
+
+  let capturedPipeline = null;
+  Conversation.find = () => {
+    throw new Error('GET /api/messages/daily/:botId must aggregate in Mongo, not call Conversation.find');
+  };
+  Conversation.aggregate = async (pipeline) => {
+    capturedPipeline = pipeline;
+    return [
+      { date: '2026-12-11', count: 4 },
+      { date: '2026-12-14', count: 2 },
+    ];
+  };
+
+  const res = await supertest(app)
+    .get(`/api/messages/daily/${OTHER_BOT_ID}?startDate=2026-12-11&endDate=2026-12-17`)
+    .set('Authorization', `Bearer ${ownerToken()}`);
+
+  assert.equal(res.status, 200);
+  assert.ok(Array.isArray(capturedPipeline), 'aggregate pipeline must be executed');
+  assert.deepEqual(
+    capturedPipeline.map((stage) => Object.keys(stage)[0]),
+    ['$match', '$unwind', '$match', '$group', '$project', '$sort']
+  );
+
+  // Stage 0 matches bot + pre-filters conversations with messages in range;
+  // Stage 1 unwinds messages; Stage 2 filters individual messages by timestamp range.
+  assert.equal(capturedPipeline[1].$unwind, '$messages');
+  assert.equal(
+    capturedPipeline[2].$match['messages.timestamp'].$gte.toISOString(),
+    '2026-12-11T00:00:00.000Z'
+  );
+  assert.equal(
+    capturedPipeline[2].$match['messages.timestamp'].$lte.toISOString(),
+    '2026-12-17T23:59:59.999Z'
+  );
+  assert.deepEqual(capturedPipeline[5], { $sort: { date: 1 } });
+
+  assert.deepEqual(res.body, [
+    { date: '2026-12-11', count: 4 },
+    { date: '2026-12-12', count: 0 },
+    { date: '2026-12-13', count: 0 },
+    { date: '2026-12-14', count: 2 },
+    { date: '2026-12-15', count: 0 },
+    { date: '2026-12-16', count: 0 },
+    { date: '2026-12-17', count: 0 },
+  ]);
+});
+
 test('public chat link lookup rejects a malformed bot id with 400 before any lookup', async () => {
   const res = await supertest(app).get('/api/chat-page/public/bot/not-an-id');
 

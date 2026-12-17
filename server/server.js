@@ -605,12 +605,38 @@ app.get('/api/feedback/:botId', authenticate, loadAccessibleBot, async (req, res
   }
 });
 
-// Route لجلب المحادثات بتاعت المستخدم مع البوت
+function toSortableTimestamp(value) {
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    return Number.isNaN(ms) ? 0 : ms;
+  }
+  if (value === null || value === undefined) return 0;
+  const ms = new Date(value).getTime();
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
+// Fetch a user's conversations with a bot.
+// Ordering contract:
+// - Conversation documents are sorted by newest message timestamp descending (`messages.timestamp: -1`).
+// - Each conversation's `messages` array is sorted by `timestamp` ascending (oldest first),
+//   matching dashboard thread rendering order.
 app.get('/api/conversations/:botId/:userId', authenticate, loadAccessibleBot, async (req, res) => {
   try {
     const { botId, userId } = req.params;
-    const conversations = await Conversation.find({ botId, userId }).sort({ 'messages.timestamp': -1 });
-    res.status(200).json(conversations);
+    const conversations = await Conversation.find({ botId, userId })
+      .sort({ 'messages.timestamp': -1 })
+      .lean();
+
+    const orderedConversations = conversations.map((conv) => ({
+      ...conv,
+      messages: Array.isArray(conv.messages)
+        ? [...conv.messages].sort(
+            (a, b) => toSortableTimestamp(a && a.timestamp) - toSortableTimestamp(b && b.timestamp)
+          )
+        : [],
+    }));
+
+    res.status(200).json(orderedConversations);
   } catch (err) {
     logger.error('conversations_fetch_error', { botId: req.params.botId, userId: req.params.userId, err: err.message, stack: err.stack });
     res.status(500).json({ message: 'Failed to fetch conversations' });

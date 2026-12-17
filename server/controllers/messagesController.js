@@ -1,47 +1,166 @@
+const mongoose = require("mongoose");
 const Conversation = require("../models/Conversation");
 const logger = require('../logger');
+
+const DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_DAILY_RANGE_DAYS = 3660;
+
+function createBadRequestError(message) {
+  const error = new Error(message);
+  error.statusCode = 400;
+  return error;
+}
+
+function parseDailyDateBound(rawValue, fieldName, { endOfDay = false } = {}) {
+  if (rawValue === undefined || rawValue === null) {
+    return null;
+  }
+  if (Array.isArray(rawValue)) {
+    throw createBadRequestError(`${fieldName} is invalid`);
+  }
+  const trimmed = String(rawValue).trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  const dateOnlyMatch = DATE_ONLY_RE.exec(trimmed);
+  if (dateOnlyMatch) {
+    const year = Number.parseInt(dateOnlyMatch[1], 10);
+    const month = Number.parseInt(dateOnlyMatch[2], 10);
+    const day = Number.parseInt(dateOnlyMatch[3], 10);
+    const date = endOfDay
+      ? new Date(Date.UTC(year, month - 1, day, 23, 59, 59, 999))
+      : new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+
+    if (
+      date.getUTCFullYear() !== year
+      || date.getUTCMonth() !== month - 1
+      || date.getUTCDate() !== day
+    ) {
+      throw createBadRequestError(`${fieldName} is invalid`);
+    }
+    return date;
+  }
+
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) {
+    throw createBadRequestError(`${fieldName} is invalid`);
+  }
+  return parsed;
+}
+
+function toUtcDayStartMs(date) {
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+}
+
+function buildDailyMessagesPipeline({ botId, start, end }) {
+  const botFilter = mongoose.Types.ObjectId.isValid(botId)
+    ? { $in: [new mongoose.Types.ObjectId(botId), String(botId)] }
+    : String(botId);
+
+  const timestampFilter = {};
+  if (start) timestampFilter.$gte = start;
+  if (end) timestampFilter.$lte = end;
+  const hasTimestampFilter = Object.keys(timestampFilter).length > 0;
+
+  const conversationMatch = { botId: botFilter };
+  if (hasTimestampFilter) {
+    // Pre-filter conversations to those with at least one message in the window
+    // so MongoDB skips unwinding conversations outside the requested range.
+    conversationMatch.messages = { $elemMatch: { timestamp: timestampFilter } };
+  }
+
+  const messageMatch = hasTimestampFilter
+    ? { "messages.timestamp": timestampFilter }
+    : { "messages.timestamp": { $type: "date" } };
+
+  return [
+    { $match: conversationMatch },
+    { $unwind: "$messages" },
+    { $match: messageMatch },
+    // Inbound-only filter hook: insert `{ $match: { "messages.role": "user" } }`
+    // as a single stage right here (after the message timestamp $match and before $group).
+    {
+      $group: {
+        _id: {
+          $dateToString: {
+            format: "%Y-%m-%d",
+            date: "$messages.timestamp",
+            timezone: "UTC",
+          },
+        },
+        count: { $sum: 1 },
+      },
+    },
+    {
+      $project: {
+        _id: 0,
+        date: "$_id",
+        count: 1,
+      },
+    },
+    { $sort: { date: 1 } },
+  ];
+}
+
+function fillDailyDateRange(rows, start, end) {
+  if (!start || !end) {
+    return rows;
+  }
+
+  const startDayMs = toUtcDayStartMs(start);
+  const endDayMs = toUtcDayStartMs(end);
+  const countsByDate = new Map(rows.map((row) => [row.date, row.count]));
+  const filled = [];
+
+  for (let ms = startDayMs; ms <= endDayMs; ms += DAY_MS) {
+    const date = new Date(ms).toISOString().slice(0, 10);
+    filled.push({
+      date,
+      count: countsByDate.get(date) || 0,
+    });
+  }
+
+  return filled;
+}
 
 // Get daily messages for a bot
 exports.getDailyMessages = async (req, res) => {
   try {
     const { botId } = req.params;
-    const { startDate, endDate } = req.query;
-
-    let query = { botId };
-    if (startDate || endDate) {
-      query["messages.timestamp"] = {};
-      if (startDate) query["messages.timestamp"].$gte = new Date(startDate);
-      if (endDate) query["messages.timestamp"].$lte = new Date(endDate);
+    if (!botId) {
+      return res.status(400).json({ message: "botId is required" });
     }
 
-    const conversations = await Conversation.find(query).lean();
+    const start = parseDailyDateBound(req.query.startDate, "startDate", { endOfDay: false });
+    const end = parseDailyDateBound(req.query.endDate, "endDate", { endOfDay: true });
 
-    // تجميع الرسائل حسب اليوم
-    const dailyMessages = {};
-    conversations.forEach(conv => {
-      conv.messages.forEach(msg => {
-        const date = new Date(msg.timestamp).toISOString().split("T")[0]; // الحصول على التاريخ بصيغة YYYY-MM-DD
-        if (!dailyMessages[date]) {
-          dailyMessages[date] = 0;
-        }
-        dailyMessages[date]++;
-      });
-    });
+    if (start && end) {
+      if (start.getTime() > end.getTime()) {
+        throw createBadRequestError("startDate must be on or before endDate");
+      }
+      const totalDays = (toUtcDayStartMs(end) - toUtcDayStartMs(start)) / DAY_MS + 1;
+      if (totalDays > MAX_DAILY_RANGE_DAYS) {
+        throw createBadRequestError(`Date range exceeds maximum of ${MAX_DAILY_RANGE_DAYS} days`);
+      }
+    }
 
-    // تحويل البيانات لمصفوفة مرتبة
-    const result = Object.keys(dailyMessages)
-      .sort() // ترتيب التواريخ
-      .map(date => ({
-        date: date,
-        count: dailyMessages[date],
-      }));
+    const pipeline = buildDailyMessagesPipeline({ botId, start, end });
+    const rows = await Conversation.aggregate(pipeline);
+    const result = fillDailyDateRange(rows, start, end);
 
-    res.status(200).json(result);
+    return res.status(200).json(result);
   } catch (err) {
+    if (err.statusCode === 400) {
+      return res.status(400).json({ message: err.message });
+    }
     logger.error('daily_messages_fetch_error', { botId: req.params.botId, err: err.message, stack: err.stack });
-    res.status(500).json({ message: "خطأ في السيرفر" });
+    return res.status(500).json({ message: "خطأ في السيرفر" });
   }
 };
+
+exports.buildDailyMessagesPipeline = buildDailyMessagesPipeline;
 
 function parsePositiveInteger(value, fallback, maximum) {
   const parsed = Number.parseInt(value, 10);

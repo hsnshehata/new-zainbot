@@ -1,8 +1,9 @@
 'use strict';
 
 // End-to-end real-Mongo tests for GET /api/messages/conversations projection,
-// on-demand full thread loading via GET /api/conversations/:botId/:userId, and
-// the decoupled limited onboarding check (channel=web&hasTwoSided=true&limit=1).
+// on-demand full thread loading via GET /api/conversations/:botId/:userId (including
+// ascending message order), GET /api/messages/daily/:botId bounded zero-filled daily counts,
+// and the decoupled limited onboarding check (channel=web&hasTwoSided=true&limit=1).
 
 process.env.MONGOMS_VERSION = process.env.MONGOMS_VERSION || '7.0.24';
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-only-secret-that-is-at-least-32-bytes-long';
@@ -269,4 +270,188 @@ test('onboarding probe returns empty array when no two-sided non-empty web conve
 
   const steps = progress(bot, [faq], res.body.data);
   assert.deepEqual(steps, { personalized: true, trained: true, tested: false });
+});
+
+test('GET /api/conversations/:botId/:userId sorts out-of-order stored messages ascending while keeping newest conversation first', async () => {
+  const olderConv = await Conversation.create({
+    botId: bot._id,
+    userId: 'out_of_order_user',
+    username: 'Nadia',
+    channel: 'web',
+    messages: [
+      { role: 'assistant', content: 'older-second', timestamp: new Date('2026-12-15T10:00:20.000Z') },
+      { role: 'user', content: 'older-first', timestamp: new Date('2026-12-15T10:00:05.000Z') },
+    ],
+  });
+
+  const newerConv = await Conversation.create({
+    botId: bot._id,
+    userId: 'out_of_order_user',
+    username: 'Nadia',
+    channel: 'whatsapp',
+    messages: [
+      { role: 'user', content: 'third', timestamp: new Date('2026-12-16T23:47:52.000Z') },
+      { role: 'user', content: 'first', timestamp: new Date('2026-12-16T23:47:31.000Z') },
+      { role: 'assistant', content: 'second', timestamp: new Date('2026-12-16T23:47:35.000Z') },
+    ],
+  });
+
+  const res = await supertest(app)
+    .get(`/api/conversations/${bot._id}/out_of_order_user`)
+    .set('Authorization', `Bearer ${token}`);
+
+  assert.equal(res.status, 200);
+  assert.ok(Array.isArray(res.body));
+  assert.equal(res.body.length, 2);
+
+  // Conversation document order stays newest messages.timestamp descending.
+  assert.equal(String(res.body[0]._id), String(newerConv._id));
+  assert.equal(String(res.body[1]._id), String(olderConv._id));
+
+  // Within each conversation, messages are sorted by timestamp ascending (oldest first).
+  assert.deepEqual(
+    res.body[0].messages.map((m) => m.timestamp),
+    [
+      '2026-12-16T23:47:31.000Z',
+      '2026-12-16T23:47:35.000Z',
+      '2026-12-16T23:47:52.000Z',
+    ]
+  );
+  assert.deepEqual(
+    res.body[0].messages.map((m) => m.content),
+    ['first', 'second', 'third']
+  );
+
+  assert.deepEqual(
+    res.body[1].messages.map((m) => m.timestamp),
+    [
+      '2026-12-15T10:00:05.000Z',
+      '2026-12-15T10:00:20.000Z',
+    ]
+  );
+  assert.deepEqual(
+    res.body[1].messages.map((m) => m.content),
+    ['older-first', 'older-second']
+  );
+});
+
+test('GET /api/messages/daily/:botId bounds messages strictly to startDate..endDate and zero-fills missing days', async () => {
+  const otherBot = await Bot.create({
+    name: 'Other Isolated Bot',
+    userId: user._id,
+    welcomeMessage: 'Hi',
+  });
+
+  // Reproduce production defect: one conversation holds 14 old messages on 2026-12-05,
+  // messages inside 2026-12-11..2026-12-17 with gaps on 12-13 and 12-15, plus a 2026-12-18 message.
+  const dec05Messages = Array.from({ length: 14 }, (_, i) => ({
+    role: i % 2 === 0 ? 'user' : 'assistant',
+    content: `old-${i}`,
+    timestamp: new Date(`2026-12-05T10:${String(i).padStart(2, '0')}:00.000Z`),
+  }));
+
+  await Conversation.create({
+    botId: bot._id,
+    userId: 'daily_span_user',
+    channel: 'whatsapp',
+    messages: [
+      ...dec05Messages,
+      { role: 'user', content: 'd11-1', timestamp: new Date('2026-12-11T00:00:00.000Z') },
+      { role: 'assistant', content: 'd11-2', timestamp: new Date('2026-12-11T15:30:00.000Z') },
+      { role: 'user', content: 'd12-1', timestamp: new Date('2026-12-12T08:00:00.000Z') },
+      { role: 'assistant', content: 'd12-2', timestamp: new Date('2026-12-12T08:00:05.000Z') },
+      { role: 'user', content: 'd12-3', timestamp: new Date('2026-12-12T21:15:00.000Z') },
+      { role: 'user', content: 'd14-1', timestamp: new Date('2026-12-14T11:00:00.000Z') },
+      { role: 'user', content: 'd16-1', timestamp: new Date('2026-12-16T09:00:00.000Z') },
+      { role: 'assistant', content: 'd16-2', timestamp: new Date('2026-12-16T09:00:10.000Z') },
+      { role: 'user', content: 'd17-start', timestamp: new Date('2026-12-17T00:00:00.000Z') },
+      { role: 'assistant', content: 'd17-end', timestamp: new Date('2026-12-17T23:59:59.000Z') },
+      { role: 'user', content: 'd18-out', timestamp: new Date('2026-12-18T00:00:00.000Z') },
+    ],
+  });
+
+  // Second conversation for the same bot contributes to 2026-12-14.
+  await Conversation.create({
+    botId: bot._id,
+    userId: 'daily_second_user',
+    channel: 'web',
+    messages: [
+      { role: 'assistant', content: 'd14-2', timestamp: new Date('2026-12-14T18:45:00.000Z') },
+    ],
+  });
+
+  // Another bot's messages in the same range must never be counted.
+  await Conversation.create({
+    botId: otherBot._id,
+    userId: 'other_bot_user',
+    channel: 'whatsapp',
+    messages: [
+      { role: 'user', content: 'other-13', timestamp: new Date('2026-12-13T12:00:00.000Z') },
+      { role: 'assistant', content: 'other-14', timestamp: new Date('2026-12-14T12:00:00.000Z') },
+    ],
+  });
+
+  const res = await supertest(app)
+    .get(`/api/messages/daily/${bot._id}?startDate=2026-12-11&endDate=2026-12-17`)
+    .set('Authorization', `Bearer ${token}`);
+
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body, [
+    { date: '2026-12-11', count: 2 },
+    { date: '2026-12-12', count: 3 },
+    { date: '2026-12-13', count: 0 },
+    { date: '2026-12-14', count: 2 },
+    { date: '2026-12-15', count: 0 },
+    { date: '2026-12-16', count: 2 },
+    { date: '2026-12-17', count: 2 },
+  ]);
+});
+
+test('GET /api/messages/daily/:botId zero-fills empty ranges, honors exact ISO timestamp bounds, and rejects invalid ranges', async () => {
+  // No conversations at all -> every day in requested range returned with count 0.
+  const emptyRes = await supertest(app)
+    .get(`/api/messages/daily/${bot._id}?startDate=2026-12-11&endDate=2026-12-13`)
+    .set('Authorization', `Bearer ${token}`);
+
+  assert.equal(emptyRes.status, 200);
+  assert.deepEqual(emptyRes.body, [
+    { date: '2026-12-11', count: 0 },
+    { date: '2026-12-12', count: 0 },
+    { date: '2026-12-13', count: 0 },
+  ]);
+
+  // Exact ISO timestamp cutoffs exclude messages outside the sub-day boundary.
+  await Conversation.create({
+    botId: bot._id,
+    userId: 'iso_bound_user',
+    channel: 'web',
+    messages: [
+      { role: 'user', content: 'before-start', timestamp: new Date('2026-12-11T08:00:00.000Z') },
+      { role: 'assistant', content: 'inside-start', timestamp: new Date('2026-12-11T14:00:00.000Z') },
+      { role: 'user', content: 'inside-end', timestamp: new Date('2026-12-13T10:00:00.000Z') },
+      { role: 'assistant', content: 'after-end', timestamp: new Date('2026-12-13T18:00:00.000Z') },
+    ],
+  });
+
+  const isoRes = await supertest(app)
+    .get(`/api/messages/daily/${bot._id}?startDate=2026-12-11T12:00:00.000Z&endDate=2026-12-13T12:00:00.000Z`)
+    .set('Authorization', `Bearer ${token}`);
+
+  assert.equal(isoRes.status, 200);
+  assert.deepEqual(isoRes.body, [
+    { date: '2026-12-11', count: 1 },
+    { date: '2026-12-12', count: 0 },
+    { date: '2026-12-13', count: 1 },
+  ]);
+
+  // Inverted range and invalid calendar date return 400.
+  const invertedRes = await supertest(app)
+    .get(`/api/messages/daily/${bot._id}?startDate=2026-12-17&endDate=2026-12-11`)
+    .set('Authorization', `Bearer ${token}`);
+  assert.equal(invertedRes.status, 400);
+
+  const invalidRes = await supertest(app)
+    .get(`/api/messages/daily/${bot._id}?startDate=2026-02-30&endDate=2026-03-05`)
+    .set('Authorization', `Bearer ${token}`);
+  assert.equal(invalidRes.status, 400);
 });
