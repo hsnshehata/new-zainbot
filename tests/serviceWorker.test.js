@@ -316,13 +316,17 @@ test('non-GET requests are never intercepted', async () => {
 
 // --- Unchanged policies: images + cross-origin ---
 
-test('image policy unchanged: network-only no-store, 504 offline, never cached', async () => {
+test('image policy: the server cache headers are honoured, offline still 504, SW stores nothing', async () => {
   const env = createSWEnv();
   const online = await env.fetch(get('/icon-192.png', { destination: 'image' }));
   assert.ok(online.intercepted);
   assert.equal(online.response.status, 200);
-  assert.equal(env.fetchCalls[0].init && env.fetchCalls[0].init.cache, 'no-store');
-  assert.equal(env.storeKeys(readCacheName()).length, 0, 'images must never be cached');
+  // The server already classifies images as `public, max-age=300`. The SW must
+  // not override that with a no-store fetch, or every image re-downloads on
+  // every view.
+  assert.notEqual(env.fetchCalls[0].init && env.fetchCalls[0].init.cache, 'no-store',
+    'the SW must not force images past the HTTP cache');
+  assert.equal(env.storeKeys(readCacheName()).length, 0, 'the SW keeps no image copies of its own');
 
   env.setFetchBehavior(async () => {
     throw new Error('offline');

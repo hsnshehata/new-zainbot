@@ -2,7 +2,7 @@
 // Canonical service worker. It must live at the site root so its default
 // scope is "/" and it can control every page.
 
-const CACHE_NAME = 'zainbot-v0.0040-release'; // F08: release gate — flushes F05/F06-noop/F07-era caches on warm upgrade
+const CACHE_NAME = 'zainbot-v0.0041-release'; // F08: release gate — flushes F05/F06-noop/F07-era caches on warm upgrade
 // Pre-cache the PUBLIC shell only: landing + shared shell assets. addAll()
 // is atomic — one missing URL aborts the whole precache, so every entry
 // must exist (proven by tests/webAssets.test.js: zero missing refs).
@@ -93,14 +93,17 @@ self.addEventListener('fetch', (event) => {
   const cacheKey = requestUrl.origin + pathname;
   const dest = request.destination;
 
-  // 1) الصور: ممنوع تتحط في أي كاش وممنوع تتقري من الكاش
-  // هنستخدم network fetch مع cache: 'no-store' دايمًا علشان كل مرة تتحمل من السيرفر
+  // 1) الصور: السيرفر هو اللي بيحدد سياستها (public, max-age=300 لملفات
+  // الصور). الـSW مبيغطيهاش بمنع كاش، وبيحترم الهيدر اللي جاي منه: الصورة
+  // بتتجاب من السيرفر كل ما المدة تخلص، ومش بتتخزن في كاش الـSW نفسه.
+  // القرار القديم بمنع الكاش خالص كان بيخلي المتصفح يعيد تنزيل كل صورة في
+  // كل فتحة صفحة، وده اللي بنصلحه هنا.
   if (dest === 'image') {
     event.respondWith(
-      fetch(request, { cache: 'no-store' })
+      fetch(request)
         .catch(() => {
-          // لو الشبكة وقعت مفيش fallback للصور (حسب الطلب: الصور لازم تتجاب من الشبكة)
-          console.warn('Service Worker: Image fetch failed (no-store)', request.url);
+          // لو الشبكة وقعت مفيش fallback للصور: مفيش صورة مخزنة نعرضها
+          console.warn('Service Worker: Image fetch failed', request.url);
           return new Response('', { status: 504, statusText: 'Image fetch failed' });
         })
     );
