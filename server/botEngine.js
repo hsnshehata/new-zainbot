@@ -1,5 +1,4 @@
 // /server/botEngine.js
-const OpenAI = require('openai');
 const { buildCurrentTimeLine } = require('./utils/currentTimeContext');
 const mongoose = require('mongoose');
 const axios = require('axios');
@@ -45,10 +44,6 @@ const { getPlatformBotId } = require('./services/platformBotId');
 
 // معرف المساعد الداخلي لتخطي هوكات الطلبات
 const ASSISTANT_BOT_ID = process.env.ASSISTANT_BOT_ID || '688ebdc24f6bd5cf70cb071d';
-
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY || 'placeholder_for_compatibility',
-});
 
 // إنشاء cache للبيانات الثقيلة (TTL: 10 دقايق = 600 ثانية)
 const botDataCache = new NodeCache({ stdTTL: 600, checkperiod: 60 });
