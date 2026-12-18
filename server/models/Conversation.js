@@ -91,8 +91,16 @@ conversationSchema.index({ "messages.timestamp": -1 });
 // وغيابه كان يجبر Mongo على فحص المجموعة كاملة في كل تحميل Overview
 conversationSchema.index({ botId: 1 });
 
-// Compound index for deploy 2 inbox sorting by newest message per bot
-conversationSchema.index({ botId: 1, lastMessageAt: -1 });
+// Compound index for deploy 2 inbox sorting by newest message per bot.
+//
+// The inbox query filters on botId AND channel and sorts on (lastMessageAt, _id),
+// because _id is the keyset tiebreaker. A sort can only be served by an index when
+// the sort pattern is a prefix of the index, so { botId, lastMessageAt } cannot
+// serve a sort that ends in _id: Mongo falls back to a blocking in-memory SORT.
+// This index carries the two equality fields first and then the exact sort order,
+// which is what keeps the sort out of memory. tests/inboxIndexPlan.test.js asserts
+// the plan, not just the index's existence.
+conversationSchema.index({ botId: 1, channel: 1, lastMessageAt: -1, _id: -1 });
 
 // إضافة unique index على messageId داخل messages
 conversationSchema.index({ "messages.messageId": 1 }, { unique: true, sparse: true });
