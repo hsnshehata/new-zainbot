@@ -418,6 +418,58 @@ function buildTwoSidedMessageConditions() {
   ];
 }
 
+// The inbox feed is the read the merchant actually sees, and it used to compute a
+// per-conversation timestamp (max of messages.timestamp) inside the pipeline and then
+// sort on that computed field. No index can serve a sort on a computed value, so every
+// feed load buffered the bot's whole conversation list to order it.
+//
+// With lastMessageAt stored and maintained (deploy 1 plus the backfill), the same order
+// comes from a stored field, and { botId, channel, lastMessageAt, updatedAt, _id } serves
+// the sort directly. The sort has to run before the $project for that to work, and the
+// tie-breakers stay exactly as they were: updatedAt then _id.
+const INBOX_SORT_BY_LAST_MESSAGE_AT = process.env.INBOX_LAST_MESSAGE_AT_SORT === 'on';
+
+function buildConversationSummariesPipeline({
+  matchFilter,
+  hasTwoSided = false,
+  requestedLimit = null,
+  sortByLastMessageAt = false,
+} = {}) {
+  const pipeline = [{ $match: matchFilter }];
+
+  if (hasTwoSided && requestedLimit) {
+    // Dedicated onboarding/existence check: short-circuit at the first match
+    // without sorting all conversations or projecting full histories.
+    pipeline.push({ $limit: requestedLimit });
+    pipeline.push({ $project: CONVERSATION_SUMMARY_PROJECT });
+    return pipeline;
+  }
+
+  if (sortByLastMessageAt) {
+    pipeline.push({ $sort: { lastMessageAt: -1, updatedAt: -1, _id: -1 } });
+    if (requestedLimit) {
+      pipeline.push({ $limit: requestedLimit });
+    }
+    pipeline.push({ $project: CONVERSATION_SUMMARY_PROJECT });
+    return pipeline;
+  }
+
+  // Project before sorting so MongoDB only sorts lightweight summaries
+  // instead of buffering full message histories in memory.
+  pipeline.push({
+    $project: {
+      ...CONVERSATION_SUMMARY_PROJECT,
+      _sortTimestamp: CONVERSATION_SORT_TIMESTAMP_EXPR,
+    },
+  });
+  pipeline.push({ $sort: { _sortTimestamp: -1, updatedAt: -1, _id: -1 } });
+  if (requestedLimit) {
+    pipeline.push({ $limit: requestedLimit });
+  }
+  pipeline.push({ $project: { _sortTimestamp: 0 } });
+  return pipeline;
+}
+
 // Get conversation summaries by query param (expected by dashboard_new.js)
 router.get("/conversations", authenticate, loadAccessibleBot, async (req, res) => {
   try {
@@ -447,27 +499,12 @@ router.get("/conversations", authenticate, loadAccessibleBot, async (req, res) =
     const matchFilter =
       matchConditions.length === 1 ? matchConditions[0] : { $and: matchConditions };
 
-    const pipeline = [{ $match: matchFilter }];
-    if (hasTwoSided && requestedLimit) {
-      // Dedicated onboarding/existence check: short-circuit at the first match
-      // without sorting all conversations or projecting full histories.
-      pipeline.push({ $limit: requestedLimit });
-      pipeline.push({ $project: CONVERSATION_SUMMARY_PROJECT });
-    } else {
-      // Project before sorting so MongoDB only sorts lightweight summaries
-      // instead of buffering full message histories in memory.
-      pipeline.push({
-        $project: {
-          ...CONVERSATION_SUMMARY_PROJECT,
-          _sortTimestamp: CONVERSATION_SORT_TIMESTAMP_EXPR,
-        },
-      });
-      pipeline.push({ $sort: { _sortTimestamp: -1, updatedAt: -1, _id: -1 } });
-      if (requestedLimit) {
-        pipeline.push({ $limit: requestedLimit });
-      }
-      pipeline.push({ $project: { _sortTimestamp: 0 } });
-    }
+    const pipeline = buildConversationSummariesPipeline({
+      matchFilter,
+      hasTwoSided,
+      requestedLimit,
+      sortByLastMessageAt: INBOX_SORT_BY_LAST_MESSAGE_AT,
+    });
 
     const conversations = await Conversation.aggregate(pipeline);
 
@@ -770,5 +807,8 @@ router._usernameEnrichment = {
   isInFailureCooldown,
   recordFailureCooldown,
 };
+
+router.buildConversationSummariesPipeline = buildConversationSummariesPipeline;
+router.INBOX_SORT_BY_LAST_MESSAGE_AT = INBOX_SORT_BY_LAST_MESSAGE_AT;
 
 module.exports = router;
