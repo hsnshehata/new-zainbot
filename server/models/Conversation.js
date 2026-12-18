@@ -102,6 +102,18 @@ conversationSchema.index({ botId: 1 });
 // the plan, not just the index's existence.
 conversationSchema.index({ botId: 1, channel: 1, lastMessageAt: -1, _id: -1 });
 
+// The inbox feed sorts on (lastMessageAt, updatedAt, _id): lastMessageAt is the
+// activity order, and updatedAt then _id are the tie-breakers the feed has always
+// used. A sort can only be served by an index whose key pattern it matches from the
+// start, so the tie-breaker has to be in the index too, after the equality fields.
+conversationSchema.index({ botId: 1, channel: 1, lastMessageAt: -1, updatedAt: -1, _id: -1 });
+
+// Same feed sort without a channel filter, which is what an "all channels" inbox view
+// asks for: channel sits between botId and lastMessageAt in the index above, so without
+// an equality on channel the index order no longer matches the sort and Mongo falls back
+// to buffering. This one keeps that view index-served too.
+conversationSchema.index({ botId: 1, lastMessageAt: -1, updatedAt: -1, _id: -1 });
+
 // إضافة unique index على messageId داخل messages
 conversationSchema.index({ "messages.messageId": 1 }, { unique: true, sparse: true });
 
