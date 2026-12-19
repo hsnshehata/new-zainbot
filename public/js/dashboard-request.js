@@ -29,6 +29,9 @@
  * - `runExclusive(key, operation)` returns the SAME promise to every caller
  *   sharing a key while it is in flight (operation runs once) and releases
  *   the lock when the operation settles, including on rejection.
+ * - `shareRead(key, operation)` builds on `runExclusive` for reads: concurrent
+ *   identical reads share one request, later callers get their own copy of
+ *   the body, and nothing is cached once the read settles.
  * - Only HTTP 401 invokes `policy.onUnauthorized`. 403 is NOT a logout.
  * - NO automatic retries — exactly one `fetch` per call. A 200 response
  *   with `success:false` is returned as-is; the caller interprets it per
@@ -81,6 +84,39 @@ function runExclusive(key, operation) {
   };
   tracked.then(release, release);
   return tracked;
+}
+
+/**
+ * Deep-copy a resolved JSON value so a shared read never hands two callers
+ * the same mutable object. Primitives and non-plain values pass through.
+ */
+function copyJsonValue(value) {
+  if (value === null || typeof value !== 'object') return value;
+  try {
+    return JSON.parse(JSON.stringify(value));
+  } catch (_ignored) {
+    return value;
+  }
+}
+
+/**
+ * Coalesce concurrent identical reads. The caller builds `key` from the
+ * method, the URL and the session the read runs under.
+ *
+ * - While a read for `key` is in flight, every additional caller receives the
+ *   same outcome and the read itself runs exactly once (one `fetch`).
+ * - Each additional caller gets its own deep copy of a successful body, so a
+ *   caller that mutates what it received cannot corrupt another caller's data.
+ * - There is NO response cache: the entry is dropped the moment the read
+ *   settles, success or failure, so the next call always goes to the network.
+ *   A stale inbox after a save is worse than a duplicate GET.
+ * - A rejection is shared as-is (the same RequestError instance).
+ */
+function shareRead(key, operation) {
+  const isFirstCaller = !pendingOperations.has(key);
+  const pending = runExclusive(key, operation);
+  if (isFirstCaller) return pending;
+  return pending.then(copyJsonValue);
 }
 
 function getStoredToken() {
@@ -566,6 +602,7 @@ const ZainBotRequest = {
   requestJson,
   fetchBlob,
   runExclusive,
+  shareRead,
   RequestError,
   DEFAULT_READ_TIMEOUT_MS,
   DEFAULT_BLOB_FILENAME,
