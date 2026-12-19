@@ -28,14 +28,14 @@ test('no page loads an icon font or stylesheet from a third-party CDN', () => {
 
 test('every page points at the vendored stylesheet for its version', () => {
   for (const page of PAGES_6) {
-    assert.match(html(page), /\/vendor\/fa\/6\/fontawesome-6\.css\?v=/, `${page} must use the vendored FA 6`);
+    assert.match(html(page), /\/icons\/fa\/6\/fontawesome-6\.css\?v=/, `${page} must use the vendored FA 6`);
   }
-  assert.match(html('chat.html'), /\/vendor\/fa\/5\/fontawesome-5\.css\?v=/, 'the chat page must use the vendored FA 5');
+  assert.match(html('chat.html'), /\/icons\/fa\/5\/fontawesome-5\.css\?v=/, 'the chat page must use the vendored FA 5');
 });
 
 test('the vendored stylesheets reference only files that exist', () => {
   for (const version of ['5', '6']) {
-    const dir = path.join(publicDir, 'vendor', 'fa', version);
+    const dir = path.join(publicDir, 'icons', 'fa', version);
     const css = read(path.join(dir, `fontawesome-${version}.css`));
     const urls = [...css.matchAll(/url\(\.\/([^)]+)\)/g)].map((m) => m[1]);
     assert.ok(urls.length >= 3, `version ${version} must declare its font faces`);
@@ -50,7 +50,7 @@ test('the vendored stylesheets reference only files that exist', () => {
 test('the icon fonts are subsets, not the full files', () => {
   // Full Font Awesome webfonts are 78KB-156KB each; the subset is a fraction.
   for (const version of ['5', '6']) {
-    const dir = path.join(publicDir, 'vendor', 'fa', version);
+    const dir = path.join(publicDir, 'icons', 'fa', version);
     for (const file of ['fa-solid-900.woff2', 'fa-regular-400.woff2', 'fa-brands-400.woff2']) {
       const size = fs.statSync(path.join(dir, file)).size;
       assert.ok(size > 0, `${version}/${file} is empty`);
@@ -60,7 +60,7 @@ test('the icon fonts are subsets, not the full files', () => {
 });
 
 test('the stylesheet keeps the icons the app uses and drops the rest', () => {
-  const css = read(path.join(publicDir, 'vendor', 'fa', '6', 'fontawesome-6.css'));
+  const css = read(path.join(publicDir, 'icons', 'fa', '6', 'fontawesome-6.css'));
   for (const used of ['fa-user', 'fa-bars', 'fa-trash', 'fa-paper-plane', 'fa-chart-line', 'fa-bell']) {
     // aliases share a rule, so match the selector rather than a whole declaration
     assert.match(css, new RegExp(`\\.${used}:before[,{]`), `${used} is used in the app and must survive`);
@@ -101,8 +101,8 @@ test('every icon class the app uses has a glyph in the vendored stylesheet', () 
   for (const file of sources) {
     for (const m of read(file).matchAll(/\bfa-([a-z0-9-]+)\b/g)) used.add(m[1]);
   }
-  const css6 = read(path.join(publicDir, 'vendor', 'fa', '6', 'fontawesome-6.css'));
-  const css5 = read(path.join(publicDir, 'vendor', 'fa', '5', 'fontawesome-5.css'));
+  const css6 = read(path.join(publicDir, 'icons', 'fa', '6', 'fontawesome-6.css'));
+  const css5 = read(path.join(publicDir, 'icons', 'fa', '5', 'fontawesome-5.css'));
   // Two classes the app references were never in Font Awesome Free 6.5.1 - they
   // are Pro-only names, so they rendered as nothing before this change too. They
   // are listed here rather than silently tolerated: swapping them for free
@@ -115,4 +115,22 @@ test('every icon class the app uses has a glyph in the vendored stylesheet', () 
     if (!hasGlyph && !isUtility && !NEVER_IN_FREE.has(name)) missing.push(name);
   }
   assert.deepEqual(missing, [], `these classes are used in the app but have no rule in the vendored stylesheet: ${missing.join(', ')}`);
+});
+
+test('no ignore file excludes the vendored icon assets', () => {
+  // These files were written into public/vendor first, which both .gitignore and
+  // .dockerignore exclude by the bare name 'vendor': the HTML shipped pointing at
+  // a path that was never committed, and every page lost its icons on deploy.
+  const asset = 'public/icons/fa/6/fontawesome-6.css';
+  for (const file of ['.gitignore', '.dockerignore']) {
+    const lines = read(path.join(root, file)).split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+    for (const line of lines) {
+      const pattern = line.replace(/^\//, '').replace(/\/$/, '');
+      if (!pattern) continue;
+      assert.ok(
+        !(asset === pattern || asset.startsWith(`${pattern}/`)),
+        `${file} excludes the vendored icons with the pattern "${line}"`
+      );
+    }
+  }
 });
