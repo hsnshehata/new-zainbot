@@ -201,6 +201,12 @@
   let currentLanguage = window.ZainbotLangPersistence.readStoredLanguage('ar');
   let conversations = [];
   let selectedConversationId = null;
+  // Point 4: one admin-user search in flight at a time. Starting a newer one
+  // aborts the older request, and a superseded answer never reaches the table.
+  const adminUsersGate = (window.ZainBotRequest && typeof window.ZainBotRequest.createRequestGate === 'function')
+    ? window.ZainBotRequest.createRequestGate()
+    : null;
+
 
   // Cache/DOM selectors
   const sidebar = document.getElementById('sidebar');
@@ -3142,7 +3148,13 @@
     createOrderBtn.title = (translations[currentLanguage] || translations.en).chat_order_create_unsupported || '';
   }
   document.getElementById('refreshOrdersBtn')?.addEventListener('click', () => loadOrdersData());
-  document.getElementById('ordersSearchInput')?.addEventListener('input', () => { renderOrders(); renderBookings(); });
+  // Point 4: typing re-filters the table after a short pause instead of on
+  // every keystroke. No request is involved here, so there is nothing to abort.
+  const ordersSearchCore = window.ZainBotRequest;
+  const applyOrdersSearch = (ordersSearchCore && typeof ordersSearchCore.debounce === 'function')
+    ? ordersSearchCore.debounce(() => { renderOrders(); renderBookings(); }, 200)
+    : () => { renderOrders(); renderBookings(); };
+  document.getElementById('ordersSearchInput')?.addEventListener('input', applyOrdersSearch);
   document.getElementById('ordersStatusFilter')?.addEventListener('change', () => { renderOrders(); renderBookings(); });
   document.getElementById('ordersTypeFilter')?.addEventListener('change', (e) => {
     const val = e.target.value;
@@ -4913,6 +4925,18 @@
     return button;
   }
 
+  // The admin search box had no listener: typing changed nothing until the
+  // next unrelated load. Debounced here, and each keystroke supersedes the
+  // previous request through the gate above.
+  const adminUserSearchInput = document.getElementById('adminUserSearch');
+  if (adminUserSearchInput) {
+    const core = window.ZainBotRequest;
+    const runAdminSearch = (core && typeof core.debounce === 'function')
+      ? core.debounce(() => { loadAdminUsers(1); }, 300)
+      : () => { loadAdminUsers(1); };
+    adminUserSearchInput.addEventListener('input', runAdminSearch);
+  }
+
   function renderAdminPagination() {
     const info = document.getElementById('adminUsersPaginationInfo');
     const previous = document.getElementById('adminUsersPrevBtn');
@@ -4924,6 +4948,8 @@
   }
 
   async function loadAdminUsers(page = adminUsersPageState.page) {
+    const signal = adminUsersGate ? adminUsersGate.begin() : undefined;
+    const superseded = () => Boolean(signal && signal.aborted);
     try {
       const params = new URLSearchParams({ paginate: 'true', populate: 'bots', page: String(page), limit: '25' });
       const search = document.getElementById('adminUserSearch')?.value.trim();
@@ -4934,13 +4960,18 @@
       if (role) params.set('role', role);
       if (status) params.set('status', status);
       if (tier) params.set('tier', tier);
-      const res = await dashboardRequest(`/api/users?${params.toString()}`);
+      const res = await dashboardRequest(`/api/users?${params.toString()}`, signal ? { signal } : undefined);
+      if (superseded()) return;
       adminUsersList = Array.isArray(res?.data) ? res.data : [];
       Object.assign(adminUsersPageState, res?.pagination || { page: 1, pages: 1, total: adminUsersList.length, limit: 25 });
       renderAdminUsers();
     } catch (error) {
+      // A cancelled search is not a failure: a newer keystroke replaced it.
+      if (superseded()) return;
       console.error('admin_users_load_failed', error);
       alert((translations[currentLanguage] || translations.en).admin_load_failed);
+    } finally {
+      if (adminUsersGate) adminUsersGate.clear(signal);
     }
   }
 
