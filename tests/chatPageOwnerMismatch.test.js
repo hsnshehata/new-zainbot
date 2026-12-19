@@ -126,12 +126,18 @@ test('consistent page: owner update unaffected (no regression)', async () => {
   assert.equal(after.title, 'جديدة');
 });
 
-test('orphan page (deleted bot): serve and update do not crash, record untouched', async () => {
+test('orphan page (deleted bot): the link reads as gone, the record is untouched', async () => {
   const deadBotId = new mongoose.Types.ObjectId();
   const page = await ChatPage.create({ userId: STRAY_PAGE_OWNER, botId: deadBotId, linkId: 'orphan01', title: 'قديمة' });
   const serve = reqRes({ userId: STRAY_PAGE_OWNER, params: { linkId: 'orphan01' } });
   await controller.getChatPageByLinkId(serve.req, serve.res);
-  assert.equal(serve.res.statusCode, 200, 'public serving continues for orphan page (detection is log-only)');
+  // Behaviour changed on purpose: a page whose bot no longer exists cannot
+  // answer anyone, so the visitor is told the page is gone instead of being
+  // handed a chat box that can never reply. The record itself is never touched.
+  assert.equal(serve.res.statusCode, 410, 'an orphan page reads as no longer available');
+  assert.equal(serve.res.payload.code, 'chat_page_gone');
+  const untouched = await ChatPage.findById(page._id);
+  assert.equal(untouched.title, 'قديمة', 'serving must not modify the page record');
   const upd = reqRes({ userId: STRAY_PAGE_OWNER, params: { id: String(page._id) }, body: { title: 'جديدة' } });
   await controller.updateChatPage(upd.req, upd.res);
   assert.equal(upd.res.statusCode, 200, 'page-owner update still works when the bot no longer exists');
