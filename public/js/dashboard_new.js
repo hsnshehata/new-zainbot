@@ -1023,6 +1023,12 @@
   // persistent error with a READ-only retry. With no bot, selection resets
   // and the composer disables instead of stranding a dead draft.
   let inboxRun = 0;
+  // Point 5: the feed arrives in pages. The cursor is opaque to us; hasMore
+  // tells the list whether to offer another page.
+  const INBOX_PAGE_SIZE = 30;
+  let inboxCursor = null;
+  let inboxHasMore = false;
+  let inboxLoadingMore = false;
   let selectChatRun = 0;
   function setComposerEnabled(on) {
     const input = document.getElementById('chatReplyInput');
@@ -1036,6 +1042,9 @@
     selectChatRun++;
     selectedConversationId = null;
     conversations = [];
+    inboxCursor = null;
+    inboxHasMore = false;
+    inboxLoadingMore = false;
     copilotDraftsByConvId.clear();
     stopCopilotPolling();
     updatePendingDraftsBadges();
@@ -1069,10 +1078,12 @@
     }
 
     try {
-      const res = await dashboardRequest(`/api/messages/conversations?botId=${currentBot._id}`);
+      const res = await dashboardRequest(`/api/messages/conversations?botId=${currentBot._id}&limit=${INBOX_PAGE_SIZE}`);
       if (run !== inboxRun || String(currentBot?._id) !== botId) return;
       if (res && res.success && Array.isArray(res.data) && res.data.length > 0) {
         conversations = res.data;
+        inboxCursor = res.nextCursor || null;
+        inboxHasMore = Boolean(res.hasMore) && Boolean(inboxCursor);
         syncCopilotDraftsFromConversations();
         renderChatList();
         if (selectedConversationId) {
@@ -1083,6 +1094,8 @@
       } else if (res && res.success) {
         selectChatRun++;
         conversations = [];
+        inboxCursor = null;
+        inboxHasMore = false;
         selectedConversationId = null;
         copilotDraftsByConvId.clear();
         updatePendingDraftsBadges();
@@ -1167,7 +1180,49 @@
 
       chatListContainer.appendChild(item);
     });
+
+    if (inboxHasMore) {
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'btn btn-secondary btn-sm';
+      more.id = 'inboxLoadMoreBtn';
+      more.style.cssText = 'display:block; width:calc(100% - 24px); margin:8px 12px 16px;';
+      more.textContent = inboxLoadingMore ? t.inbox_loading_more : t.inbox_load_more;
+      more.disabled = inboxLoadingMore;
+      more.addEventListener('click', () => { loadMoreConversations(); });
+      chatListContainer.appendChild(more);
+    }
+
     updatePendingDraftsBadges();
+  }
+
+  // Point 5: fetch the next page and append it. Rows already held are skipped by
+  // id, so a conversation that moved to the top between pages cannot appear twice.
+  async function loadMoreConversations() {
+    if (inboxLoadingMore || !inboxHasMore || !inboxCursor || !currentBot) return;
+    const run = inboxRun;
+    const botId = String(currentBot._id);
+    inboxLoadingMore = true;
+    renderChatList();
+    try {
+      const res = await dashboardRequest(
+        `/api/messages/conversations?botId=${currentBot._id}&limit=${INBOX_PAGE_SIZE}&cursor=${encodeURIComponent(inboxCursor)}`
+      );
+      if (run !== inboxRun || String(currentBot?._id) !== botId) return;
+      if (!res || !res.success || !Array.isArray(res.data)) throw new Error('Inbox page unavailable');
+      const known = new Set(conversations.map((c) => String(c._id)));
+      const fresh = res.data.filter((c) => !known.has(String(c._id)));
+      conversations = conversations.concat(fresh);
+      inboxCursor = res.nextCursor || null;
+      inboxHasMore = Boolean(res.hasMore) && Boolean(inboxCursor);
+      syncCopilotDraftsFromConversations();
+    } catch (e) {
+      console.error('inbox_load_more_failed', e);
+      notifyDashboard('error', 'inbox_load_error');
+    } finally {
+      inboxLoadingMore = false;
+      if (run === inboxRun && String(currentBot?._id) === botId) renderChatList();
+    }
   }
 
   function renderChatMessages(messages) {
