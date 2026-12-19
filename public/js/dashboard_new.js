@@ -1123,6 +1123,51 @@
     }
   }
 
+  // Point 26: the pieces a single-row patch has to be able to rebuild, kept in
+  // one place so a patched row and a rendered row cannot drift apart.
+  function lastMessagePreview(chat) {
+    const lastMsgObj = (chat.messages && chat.messages.length > 0)
+      ? (chat.messages[chat.messages.length - 1])
+      : (chat.lastMessage || null);
+    return lastMsgObj ? (lastMsgObj.content || lastMsgObj.text || lastMsgObj.message || '') : '';
+  }
+
+  function draftBadgeHtml(chat) {
+    if (!copilotDraftsByConvId.has(String(chat._id))) return '';
+    const t = translations[currentLanguage] || translations.en;
+    return `<span class="badge copilot-draft-pill" style="font-size:10px; margin-inline-start:6px; background:rgba(6,182,212,0.22); color:var(--cyan); border:1px solid rgba(6,182,212,0.45); padding:2px 6px;">${escapeHtml(t.copilot_draft_badge)}</span>`;
+  }
+
+  function categoryBadgeHtml(chat) {
+    if (!chat.category) return '';
+    return `<span class="badge" style="font-size:10px; margin-inline-start:6px; background:rgba(6,182,212,0.15); color:var(--cyan); border:1px solid rgba(6,182,212,0.3); padding:2px 6px;">${escapeHtml(chat.category)}</span>`;
+  }
+
+  function chatRowElement(convId) {
+    const list = document.getElementById('chatListContainer');
+    if (!list || convId === undefined || convId === null) return null;
+    const rows = list.querySelectorAll('.chat-item');
+    for (const row of rows) {
+      if (row.dataset && row.dataset.convId === String(convId)) return row;
+    }
+    return null;
+  }
+
+  // Update one row in place: active state, preview, draft and category badges.
+  // Returns false when the row is not in the DOM, so the caller falls back to a
+  // full render instead of silently showing stale data.
+  function patchChatRow(chat) {
+    if (!chat || chat._id === undefined || chat._id === null) return false;
+    const row = chatRowElement(chat._id);
+    if (!row) return false;
+    row.classList.toggle('active', String(selectedConversationId) === String(chat._id));
+    const preview = row.querySelector('.chat-item-preview');
+    if (preview) preview.textContent = lastMessagePreview(chat);
+    const badges = row.querySelector('.chat-item-badges');
+    if (badges) badges.innerHTML = draftBadgeHtml(chat) + categoryBadgeHtml(chat);
+    return true;
+  }
+
   function renderChatList() {
     const chatListContainer = document.getElementById('chatListContainer');
     chatListContainer.setAttribute('aria-busy', 'false');
@@ -1138,11 +1183,11 @@
     sortedConversations.forEach(chat => {
       const item = document.createElement('div');
       item.className = `chat-item ${selectedConversationId === chat._id ? 'active' : ''}`;
+      // Point 26: the row carries its conversation id so a single change can be
+      // patched in place instead of re-rendering the whole list.
+      item.dataset.convId = String(chat._id);
       
-      const lastMsgObj = (chat.messages && chat.messages.length > 0)
-        ? chat.messages[chat.messages.length - 1]
-        : (chat.lastMessage || null);
-      const lastMsg = lastMsgObj ? (lastMsgObj.content || lastMsgObj.text || lastMsgObj.message || '') : '';
+      const lastMsg = lastMessagePreview(chat);
       let channelIcon = 'fa-globe';
       let channelColor = 'var(--cyan)';
       
@@ -1151,14 +1196,8 @@
       else if (chat.channel === 'facebook') { channelIcon = 'fa-brands fa-facebook-messenger'; channelColor = 'var(--blue)'; }
       else if (chat.channel === 'telegram') { channelIcon = 'fa-brands fa-telegram'; channelColor = 'var(--blue)'; }
 
-      const hasDraft = copilotDraftsByConvId.has(String(chat._id));
-      const draftBadge = hasDraft
-        ? `<span class="badge copilot-draft-pill" style="font-size:10px; margin-inline-start:6px; background:rgba(6,182,212,0.22); color:var(--cyan); border:1px solid rgba(6,182,212,0.45); padding:2px 6px;">${escapeHtml(t.copilot_draft_badge)}</span>`
-        : '';
-
-      const categoryBadge = chat.category 
-        ? `<span class="badge" style="font-size:10px; margin-inline-start:6px; background:rgba(6,182,212,0.15); color:var(--cyan); border:1px solid rgba(6,182,212,0.3); padding:2px 6px;">${escapeHtml(chat.category)}</span>`
-        : '';
+      const draftBadge = draftBadgeHtml(chat);
+      const categoryBadge = categoryBadgeHtml(chat);
 
       item.innerHTML = `
         <div class="chat-item-avatar">
@@ -1168,7 +1207,7 @@
         <div class="chat-item-details" style="flex:1; min-width:0;">
           <div class="chat-item-name" style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
             <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(chat.username || t.inbox_default_name)}</span>
-            <span style="display:inline-flex; align-items:center; flex-shrink:0;">${draftBadge}${categoryBadge}</span>
+            <span class="chat-item-badges" style="display:inline-flex; align-items:center; flex-shrink:0;">${draftBadge}${categoryBadge}</span>
           </div>
           <div class="chat-item-preview">${escapeHtml(lastMsg)}</div>
         </div>
@@ -1258,8 +1297,15 @@
 
   async function selectChat(chat) {
     const run = ++selectChatRun;
+    const previousId = selectedConversationId;
     selectedConversationId = chat._id;
-    renderChatList(); // refresh active state
+    // Point 26: the active highlight is a two-row change, not a list change.
+    if (!patchChatRow(chat)) {
+      renderChatList();
+    } else if (previousId && String(previousId) !== String(chat._id)) {
+      const previous = conversations.find((c) => String(c._id) === String(previousId));
+      if (previous) patchChatRow(previous);
+    }
 
     const t = translations[currentLanguage] || translations.en;
     document.getElementById('chatActiveUser').removeAttribute('data-i18n');
@@ -1591,14 +1637,26 @@
         const convKey = String(draft.conversationId);
         if (!nextMap.has(convKey)) nextMap.set(convKey, draft);
       });
+      // Point 26: this runs on a timer, so it must not rebuild the list every
+      // time. Rows whose draft state did not change are left alone. A row that
+      // gained or lost a draft changes the list order (drafts sort first), and
+      // that is the one case that still needs a full render.
+      const hadDraft = new Map(conversations.map((c) => [String(c._id), copilotDraftsByConvId.has(String(c._id))]));
       copilotDraftsByConvId.clear();
       nextMap.forEach((draft, key) => copilotDraftsByConvId.set(key, draft));
+      let orderChanged = false;
       conversations.forEach((chat) => {
-        const d = copilotDraftsByConvId.get(String(chat._id)) || null;
+        const key = String(chat._id);
+        const d = copilotDraftsByConvId.get(key) || null;
         chat.pendingDraft = d;
         chat.hasPendingDraft = Boolean(d);
+        if (hadDraft.get(key) !== Boolean(d)) orderChanged = true;
       });
-      renderChatList();
+      if (orderChanged) {
+        renderChatList();
+      } else {
+        conversations.forEach((chat) => { patchChatRow(chat); });
+      }
       if (selectedConversationId) {
         const active = conversations.find((c) => String(c._id) === String(selectedConversationId));
         if (active) renderCopilotDraftCard(active);
