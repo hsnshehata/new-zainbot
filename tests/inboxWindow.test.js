@@ -105,3 +105,8 @@ test('the patch path is unchanged: no rendered-row cache exists to go stale', ()
   assert.match(dashboardSource, /function patchChatRow/);
   assert.doesNotMatch(dashboardSource, /rowCache|renderCache|inboxCache/, 'a cached row could come back stale after a scroll');
 });
+
+test('windowing is switched off until the scroll position survives a re-render', () => {
+  assert.match(dashboardSource, /const INBOX_WINDOWING_ENABLED = false;/, 'the live gate found the list snapping back to the top; this switch keeps the known-good rendering');
+  assert.match(dashboardSource, /if \(!INBOX_WINDOWING_ENABLED \|\| !win/, 'the disabled path must fall through to rendering the whole list');
+});

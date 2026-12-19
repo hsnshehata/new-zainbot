@@ -1171,10 +1171,17 @@
     return measured > 0 ? measured : fallback;
   }
 
+  // Point 23 windowing is DISABLED: on the live build the scroll position was
+  // reset to zero by the re-render that follows a scroll, so the list snapped
+  // back to the first screenful and could not be scrolled at all. Rendering the
+  // whole list is the known-good behaviour until the scroll position is
+  // preserved across a re-render and the gate is re-run.
+  const INBOX_WINDOWING_ENABLED = false;
+
   function inboxWindow() {
     const win = window.ZainBotInboxWindow;
     const list = document.getElementById('chatListContainer');
-    if (!win || typeof win.computeWindow !== 'function' || !list) {
+    if (!INBOX_WINDOWING_ENABLED || !win || typeof win.computeWindow !== 'function' || !list) {
       return { start: 0, end: conversations.length, padTop: 0, padBottom: 0, windowSize: conversations.length };
     }
     return win.computeWindow({
