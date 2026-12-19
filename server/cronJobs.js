@@ -11,6 +11,39 @@ const Booking = require('./models/Booking');
 const axios = require('axios');
 const crypto = require('crypto');
 const logger = require('./logger');
+
+// Heartbeat for every scheduled timer: one line per fire, whatever the job did.
+// The stalled abandoned-sales timer was invisible for an hour because a job that
+// finds nothing to do logs nothing at all - silence looked identical to a dead
+// timer. This line comes from the timer itself, so "fired and did nothing" and
+// "never fired" can never be confused again. It costs one log call and runs no
+// query of its own.
+function withCronHeartbeat(name, fn, didWork = (result) => Boolean(result && (
+  result.sent || result.expired || result.recovered || result.totalRecovered
+  || result.processed || result.count || result.updated
+))) {
+  return async (...args) => {
+    const startedAt = Date.now();
+    try {
+      const result = await fn(...args);
+      let worked = false;
+      try { worked = Boolean(didWork(result)); } catch (err) { worked = false; }
+      logger.info('cron_heartbeat', { timer: name, ok: true, worked, ms: Date.now() - startedAt });
+      return result;
+    } catch (err) {
+      logger.error('cron_heartbeat', {
+        timer: name,
+        ok: false,
+        worked: false,
+        ms: Date.now() - startedAt,
+        err: err && err.message,
+      });
+      throw err;
+    }
+  };
+}
+
+
 const { redactSensitive } = require('./utils/logSanitize');
 const { buildLowStockMessage } = require('./services/lowStockDigest');
 const { dispatchMultiChannelNotification } = require('./services/notificationDispatcher');
@@ -68,7 +101,7 @@ const convertToLongLivedToken = async (shortLivedToken) => {
 
 // وظيفة دورية للتحقق من تاريخ الإيقاف التلقائي
 const checkAutoStopBots = () => {
-  return cron.schedule('0 0 * * *', async () => {
+  return cron.schedule('0 0 * * *', withCronHeartbeat('auto_stop_bots', async () => {
     try {
       logger.info('⏰ Starting auto-stop bot check...');
       const currentDate = new Date();
@@ -108,14 +141,14 @@ const checkAutoStopBots = () => {
     } catch (err) {
       logger.error('❌ Error in auto-stop bot check', { err });
     }
-  }, {
+  }), {
     timezone: 'Africa/Cairo'
   });
 };
 
 // وظيفة دورية لتجديد توكنات إنستجرام
 const refreshInstagramTokens = () => {
-  return cron.schedule('0 0 * * *', async () => {
+  return cron.schedule('0 0 * * *', withCronHeartbeat('refresh_instagram_tokens', async () => {
     try {
       logger.info('⏰ Starting Instagram token refresh check...');
 
@@ -219,14 +252,14 @@ const refreshInstagramTokens = () => {
     } catch (err) {
       logger.error('❌ Error in Instagram token refresh check', { err });
     }
-  }, {
+  }), {
     timezone: 'Africa/Cairo'
   });
 };
 
 // وظيفة دورية لتجديد توكنات فيسبوك
 const refreshFacebookTokens = () => {
-  return cron.schedule('0 0 * * 0', async () => {
+  return cron.schedule('0 0 * * 0', withCronHeartbeat('refresh_facebook_tokens', async () => {
     try {
       logger.info('⏰ Starting Facebook token refresh check...');
 
@@ -318,7 +351,7 @@ const refreshFacebookTokens = () => {
     } catch (err) {
       logger.error('❌ Error in Facebook token refresh check', { err });
     }
-  }, {
+  }), {
     timezone: 'Africa/Cairo'
   });
 };
@@ -438,7 +471,7 @@ const runLowStockCheck = async ({ dryRun = false } = {}) => {
   }
   return dryRun ? { dryRun: true, merchants: report.length, messages: report.length, report } : { dryRun: false, merchants: report.length };
 };
-const checkLowStock = () => cron.schedule('0 0 * * *', () => runLowStockCheck(), { timezone: 'Africa/Cairo' });
+const checkLowStock = () => cron.schedule('0 0 * * *', withCronHeartbeat('low_stock', () => runLowStockCheck(), () => false), { timezone: 'Africa/Cairo' });
 
 // تشغيل استعادة المبيعات لبوت معين
 async function runBotSalesRecovery(botId) {
@@ -546,7 +579,7 @@ async function runBotDailySummary(botId) {
 
 // وظيفة استعادة المحادثات والطلبات المتروكة (Abandoned Sales Recovery)
 const recoverAbandonedSalesConversations = () => {
-  return cron.schedule('0 * * * *', async () => {
+  return cron.schedule('0 * * * *', withCronHeartbeat('abandoned_sales', async () => {
     try {
       logger.info('⏰ Starting abandoned sales recovery check...');
       const activeBots = await Bot.find({ isActive: true }).select('_id userId name');
@@ -562,14 +595,14 @@ const recoverAbandonedSalesConversations = () => {
     } catch (err) {
       logger.error('❌ Error in abandoned sales recovery check', { err: err.message });
     }
-  }, {
+  }), {
     timezone: 'Africa/Cairo'
   });
 };
 
 // وظيفة ملخص المبيعات والأداء اليومي (Daily Sales & Performance Digest)
 const sendDailyPerformanceSummary = () => {
-  return cron.schedule('0 21 * * *', async () => {
+  return cron.schedule('0 21 * * *', withCronHeartbeat('daily_performance_summary', async () => {
     try {
       logger.info('⏰ Starting daily performance summary calculation...');
       const activeBots = await Bot.find({ isActive: true }).select('_id userId name');
@@ -582,14 +615,14 @@ const sendDailyPerformanceSummary = () => {
     } catch (err) {
       logger.error('❌ Error in daily performance summary', { err: err.message });
     }
-  }, {
+  }), {
     timezone: 'Africa/Cairo'
   });
 };
 
 // وظيفة تنبيه اقتراب انتهاء الاشتراك قبل 3 أيام
 const checkSubscriptionExpiringSoon = () => {
-  return cron.schedule('0 10 * * *', async () => {
+  return cron.schedule('0 10 * * *', withCronHeartbeat('subscription_expiring', async () => {
     try {
       logger.info('⏰ Checking subscriptions expiring soon...');
       const now = new Date();
@@ -614,14 +647,14 @@ const checkSubscriptionExpiringSoon = () => {
     } catch (err) {
       logger.error('❌ Error in subscription expiry check', { err: err.message });
     }
-  }, {
+  }), {
     timezone: 'Africa/Cairo'
   });
 };
 
 // تنظيف اللوجز الأقدم من 30 يومًا
 const cleanupOldLogs = () => {
-  return cron.schedule('0 2 * * *', async () => {
+  return cron.schedule('0 2 * * *', withCronHeartbeat('cleanup_old_logs', async () => {
     try {
       const logsDir = path.join(__dirname, 'logs');
       const files = await fs.readdir(logsDir).catch(() => null);
@@ -642,7 +675,7 @@ const cleanupOldLogs = () => {
     } catch (err) {
       logger.error('log_cleanup_error', { err: err.message });
     }
-  }, { timezone: 'Africa/Cairo' });
+  }), { timezone: 'Africa/Cairo' });
 };
 
 // إرسال التذكيرات المستحقة (مساعد زين):
@@ -728,7 +761,7 @@ async function sendDueReminders({ now = new Date(), limit = 50 } = {}) {
 }
 
 const checkDueReminders = () => {
-  return cron.schedule('*/5 * * * *', async () => {
+  return cron.schedule('*/5 * * * *', withCronHeartbeat('due_reminders', async () => {
     try {
       const result = await sendDueReminders();
       if (result.sent > 0) {
@@ -737,7 +770,7 @@ const checkDueReminders = () => {
     } catch (err) {
       logger.error('❌ Error in due reminders check', { err: err.message });
     }
-  }, { timezone: 'Africa/Cairo' });
+  }), { timezone: 'Africa/Cairo' });
 };
 
 // انتهاء صلاحية إجراءات مساعد زين المعلّقة (كل 5 دقائق) وتسجيلها في سجل التدقيق.
@@ -747,7 +780,7 @@ async function expireStaleAssistantActions({ now = new Date(), limit = 100 } = {
 }
 
 const checkExpiredAssistantActions = () => {
-  return cron.schedule('*/5 * * * *', async () => {
+  return cron.schedule('*/5 * * * *', withCronHeartbeat('expire_assistant_actions', async () => {
     try {
       const result = await expireStaleAssistantActions();
       if (result.expired > 0) {
@@ -756,7 +789,7 @@ const checkExpiredAssistantActions = () => {
     } catch (err) {
       logger.error('❌ Error expiring stale assistant pending actions', { err: err.message });
     }
-  }, { timezone: 'Africa/Cairo' });
+  }), { timezone: 'Africa/Cairo' });
 };
 
 // انتهاء صلاحية مسودات وضع المساعدة (Copilot) المعلّقة كل 5 دقائق.
@@ -766,7 +799,7 @@ async function expireStaleCopilotDrafts({ now = new Date(), limit = 100 } = {}) 
 }
 
 const checkExpiredCopilotDrafts = () => {
-  return cron.schedule('*/5 * * * *', async () => {
+  return cron.schedule('*/5 * * * *', withCronHeartbeat('expire_copilot_drafts', async () => {
     try {
       const result = await expireStaleCopilotDrafts();
       if (result.expired > 0) {
@@ -775,7 +808,7 @@ const checkExpiredCopilotDrafts = () => {
     } catch (err) {
       logger.error('❌ Error expiring stale copilot drafts', { err: err.message });
     }
-  }, { timezone: 'Africa/Cairo' });
+  }), { timezone: 'Africa/Cairo' });
 };
 
 module.exports = {
