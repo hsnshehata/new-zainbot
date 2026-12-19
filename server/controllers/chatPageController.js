@@ -328,6 +328,8 @@ exports.updateChatPage = async (req, res) => {
 };
 
 // Get chat page settings by linkId
+const { classifyChatPage, CHAT_PAGE_GONE, CHAT_PAGE_GONE_MESSAGE } = require('../lib/chatPageState');
+
 exports.getChatPageByLinkId = async (req, res) => {
   try {
     const { linkId } = req.params;
@@ -336,18 +338,27 @@ exports.getChatPageByLinkId = async (req, res) => {
       chatPage = await ChatPage.findOne({ botId: linkId }).populate('botId') || await ChatPage.findById(linkId).populate('botId');
     }
     if (!chatPage) {
-      return res.status(404).json({ message: 'Chat page not found' });
+      // A link that never existed and a link whose page was removed look the
+      // same to a visitor, and both should read as "this page is no longer
+      // available" rather than as a load failure.
+      return res.status(404).json({ code: CHAT_PAGE_GONE, message: CHAT_PAGE_GONE_MESSAGE });
     }
     // كشف سجلات غير متسقة: ملكية الصفحة لا تطابق مالك البوت. الخدمة العامة
     // لا تتوقف (روابط عملاء حية)، لكن يُسجل الحدث دائمًا للمعالجة.
     const pageOwnerId = chatPage.userId ? String(chatPage.userId) : null;
     const botOwnerId = chatPage.botId && chatPage.botId.userId ? String(chatPage.botId.userId) : null;
-    if (!chatPage.botId) {
-      logger.warn('chat_page_orphan_bot', {
+    const verdict = classifyChatPage(chatPage);
+    if (verdict.state === 'gone') {
+      // The page outlived its bot, or the owner archived the agent: the
+      // conversation cannot work, so say so plainly instead of serving a chat
+      // box that can never answer.
+      logger.warn(chatPage.botId ? 'chat_page_archived_bot' : 'chat_page_orphan_bot', {
         chatPageId: String(chatPage._id),
         linkId: chatPage.linkId,
-        action: 'serve',
+        botId: chatPage.botId ? String(chatPage.botId._id || chatPage.botId) : null,
+        action: 'gone',
       });
+      return res.status(verdict.status).json({ code: CHAT_PAGE_GONE, message: CHAT_PAGE_GONE_MESSAGE });
     }
     if (pageOwnerId && botOwnerId && pageOwnerId !== botOwnerId) {
       logger.warn('chat_page_owner_mismatch', {
@@ -370,6 +381,10 @@ exports.getChatPageByLinkId = async (req, res) => {
       headerHidden: chatPage.headerHidden,
       botId: chatPage.botId?._id || chatPage.botId,
       linkId: chatPage.linkId,
+      // A paused agent keeps its page: the visitor still sees the page and the
+      // history, with the agent shown as unavailable. Only a gone page is an
+      // error, and a paused agent must never be turned into one.
+      agentPaused: verdict.agentPaused,
     });
   } catch (err) {
     logger.error('chat_page_fetch_error', { linkId: req.params.linkId, err: err.message, stack: err.stack });

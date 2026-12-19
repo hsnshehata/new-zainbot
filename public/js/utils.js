@@ -40,6 +40,7 @@ async function handleApiRequest(url, options, errorElement = null, errorMessageP
       const errorMessage = errData.message || `${errorMessagePrefix}: ${response.statusText}`;
       const error = new Error(errorMessage);
       error.status = response.status; // إضافة status code للخطأ
+      if (errData.code) error.code = errData.code; // رمز الخادم: يفرّق بين صفحة انتهت وعطل عابر
       throw error;
     }
     return await response.json();

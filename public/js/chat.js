@@ -167,6 +167,8 @@ try {
         suggestedQuestions.style.display = 'none';
       }
 
+      if (settings.agentPaused) renderAgentUnavailable();
+
       const imageInputBtn = document.getElementById('imageInputBtn');
       if (imageInputBtn) {
         imageInputBtn.style.display = settings.imageUploadEnabled ? 'flex' : 'none';
@@ -203,8 +205,48 @@ try {
       }
     } catch (err) {
       console.error('❌ خطأ في جلب إعدادات الصفحة:', err);
+      // A page that is gone is not a page that failed to load: say so, and take
+      // the composer away instead of inviting a message nobody will answer.
+      const gone = err && (err.status === 404 || err.status === 410 || err.code === 'chat_page_gone');
+      if (gone) {
+        renderChatPageGone();
+        return;
+      }
       chatMessages.innerHTML = '<p style="color: red;">تعذر تحميل الصفحة، حاول مرة أخرى لاحقًا.</p>';
       return;
+    }
+
+    function renderChatPageGone() {
+      chatMessages.innerHTML = '';
+      const box = document.createElement('div');
+      box.id = 'chatPageGone';
+      box.setAttribute('role', 'status');
+      box.style.cssText = 'padding:32px 20px; text-align:center; color:var(--text-muted, #9aa4b2); font-size:15px; line-height:1.7;';
+      box.textContent = 'هذه الصفحة لم تعد متاحة.';
+      chatMessages.appendChild(box);
+      const input = document.getElementById('messageInput');
+      const send = document.getElementById('sendMessageBtn');
+      const pill = input ? input.closest('.chat-input-pill') : null;
+      if (pill) pill.style.display = 'none';
+      if (input) { input.disabled = true; input.value = ''; }
+      if (send) send.disabled = true;
+    }
+
+    function renderAgentUnavailable() {
+      // A paused agent keeps the page and the history. The visitor can read and
+      // scroll, but cannot send, and is told why - never an error page.
+      const notice = document.createElement('div');
+      notice.id = 'chatAgentUnavailable';
+      notice.setAttribute('role', 'status');
+      notice.style.cssText = 'margin:12px 16px; padding:10px 14px; border-radius:10px; background:rgba(148,163,184,.12); color:var(--text-muted, #9aa4b2); font-size:13px; text-align:center;';
+      notice.textContent = 'الوكيل غير متاح حاليًا، يمكنك قراءة المحادثة لكن لا يمكن إرسال رسائل جديدة.';
+      const input = document.getElementById('messageInput');
+      const send = document.getElementById('sendMessageBtn');
+      const pill = input ? input.closest('.chat-input-pill') : null;
+      if (pill && pill.parentNode) pill.parentNode.insertBefore(notice, pill);
+      else chatMessages.appendChild(notice);
+      if (input) { input.disabled = true; input.placeholder = 'الوكيل غير متاح حاليًا'; }
+      if (send) send.disabled = true;
     }
 
     async function uploadImage(file) {
