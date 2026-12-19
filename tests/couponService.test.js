@@ -27,8 +27,10 @@ test('coupons dashboard module: AR/EN parity and wired in', () => {
   vm.runInNewContext(code, { window: win, globalThis: win }, { filename: 'c.js' });
   const t = win.ZainBotStoreCoupons._text;
   assert.deepEqual(Object.keys(t.en).sort(), Object.keys(t.ar).sort());
-  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'dashboard.html'), 'utf8');
-  assert.match(html, /js\/dashboard-store-coupons\.js/);
+  // Point 22: the coupons panel ships in the lazily loaded store chunk, so the
+  // dashboard page no longer names it directly; the loader map does.
+  const lazy = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'dashboard-lazy.js'), 'utf8');
+  assert.match(lazy, /'\/js\/dashboard-store-coupons\.js'/);
   for (const l of ['layout1', 'layout2', 'layout3']) {
     const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', l + '.js'), 'utf8');
     assert.match(src, /api\/coupons\//);

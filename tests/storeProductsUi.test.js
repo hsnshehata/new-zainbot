@@ -12,8 +12,9 @@ test('products module: AR/EN text parity and wired into dashboard', () => {
   vm.runInNewContext(code, { window: win, globalThis: win }, { filename: 'p.js' });
   const t = win.ZainBotStoreProducts._text;
   assert.deepEqual(Object.keys(t.en).sort(), Object.keys(t.ar).sort());
-  const html = fs.readFileSync(path.join(pub, 'dashboard.html'), 'utf8');
-  assert.match(html, /js\/dashboard-store-products\.js/);
+  // Point 22: the products panel is in the lazily loaded store chunk.
+  const lazyMap = fs.readFileSync(path.join(pub, 'js', 'dashboard-lazy.js'), 'utf8');
+  assert.match(lazyMap, /'\/js\/dashboard-store-products\.js'/);
   assert.match(code, /append\('image'/);
   assert.match(code, /\/api\/products\/'/);
 });
@@ -40,9 +41,12 @@ test('server store link normalization trims dashes', () => {
 });
 
 test('products module applies Cloudinary delivery transform at render time only and preserves stored URLs', async () => {
-  const html = fs.readFileSync(path.join(pub, 'dashboard.html'), 'utf8');
-  const cldIdx = html.indexOf('js/cloudinary-delivery.js');
-  const prodIdx = html.indexOf('js/dashboard-store-products.js');
+  // Point 22: both files are in the lazily loaded store chunk now, so the
+  // ordering guarantee moved from the page to the loader map: the Cloudinary
+  // helper must still come before the products panel there.
+  const lazyMap = fs.readFileSync(path.join(pub, 'js', 'dashboard-lazy.js'), 'utf8');
+  const cldIdx = lazyMap.indexOf('/js/cloudinary-delivery.js');
+  const prodIdx = lazyMap.indexOf('/js/dashboard-store-products.js');
   assert.ok(cldIdx !== -1 && prodIdx !== -1 && cldIdx < prodIdx, 'cloudinary-delivery.js must load before dashboard-store-products.js');
 
   const cldCode = fs.readFileSync(path.join(pub, 'js', 'cloudinary-delivery.js'), 'utf8');
