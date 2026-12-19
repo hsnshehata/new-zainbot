@@ -453,7 +453,20 @@
   window.ZainBotDashboardI18n.registerLanguageRenderer('feedback', function () { if (window.ZainBotFeedback) window.ZainBotFeedback.refreshLanguage(window.ZainBotDashboardI18n.t); });
 
   // Store setup page (public storefront). Self-contained module: dashboard-store.js
-  function enterStoreTab() {
+  async function enterStoreTab() {
+    // Point 22: the store suite is a separate chunk. Awaiting it here means the
+    // module's globals exist before anything calls them, and a failed load
+    // shows the store's own load error instead of a blank panel.
+    const lazy = window.ZainBotLazy;
+    if (lazy && typeof lazy.loadFeature === 'function') {
+      try {
+        await lazy.loadFeature('store');
+      } catch (error) {
+        console.error('store_chunk_load_failed', error);
+        notifyDashboard('error', 'store_chunk_load_error');
+        return;
+      }
+    }
     if (!window.ZainBotStore || typeof window.ZainBotStore.create !== 'function') return;
     if (!storeModule) storeModule = window.ZainBotStore.create({ request: dashboardRequest });
     storeModule.open({ bot: currentBot, lang: currentLanguage });

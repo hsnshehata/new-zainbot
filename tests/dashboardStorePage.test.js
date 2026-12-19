@@ -9,12 +9,19 @@ const html = fs.readFileSync(path.join(pub, 'dashboard.html'), 'utf8');
 const code = fs.readFileSync(path.join(pub, 'js', 'dashboard-store.js'), 'utf8');
 const main = fs.readFileSync(path.join(pub, 'js', 'dashboard_new.js'), 'utf8');
 const translations = fs.readFileSync(path.join(pub, 'js', 'dashboard-translations.js'), 'utf8');
+const lazy = fs.readFileSync(path.join(pub, 'js', 'dashboard-lazy.js'), 'utf8');
 
-test('dashboard has a Store menu item, page section and script', () => {
+test('dashboard has a Store menu item, page section and a lazily loaded store chunk', () => {
   assert.match(html, /data-target="page-store"/);
   assert.match(html, /<section id="page-store" class="db-page">/);
   assert.match(html, /<div id="storePageRoot">/);
-  assert.match(html, /js\/dashboard-store\.js/);
+  // Point 22: the store suite left the eager list and is loaded on first use.
+  assert.match(html, /js\/dashboard-lazy\.js/);
+  assert.doesNotMatch(
+    html, /<script src="js\/dashboard-store\.js/,
+    'the store suite must not be an eager script any more'
+  );
+  assert.match(lazy, /'\/js\/dashboard-store\.js'/, 'the loader map must carry the store suite');
   assert.match(translations, /menu_store: 'Store'/);
   assert.match(translations, /menu_store: 'المتجر'/);
   assert.match(main, /tabId === 'page-store'/);
