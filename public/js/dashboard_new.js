@@ -507,6 +507,11 @@
     } else if (tabId === 'page-assistant') {
       enterAssistantTab();
     } else if (tabId === 'page-inbox') {
+      const inboxList = document.getElementById('chatListContainer');
+      if (inboxList && !inboxList.dataset.windowBound) {
+        inboxList.dataset.windowBound = '1';
+        inboxList.addEventListener('scroll', onInboxScroll, { passive: true });
+      }
       loadInboxData();
     } else if (tabId === 'page-training') {
       loadTrainingData();
@@ -1156,6 +1161,54 @@
   // Update one row in place: active state, preview, draft and category badges.
   // Returns false when the row is not in the DOM, so the caller falls back to a
   // full render instead of silently showing stale data.
+  // Point 23: the window is recomputed from the scroll position, never cached.
+  function inboxRowHeight() {
+    const list = document.getElementById('chatListContainer');
+    const row = list ? list.querySelector('.chat-item') : null;
+    const measured = row && row.offsetHeight ? row.offsetHeight : 0;
+    const win = window.ZainBotInboxWindow;
+    const fallback = win && win.DEFAULTS ? win.DEFAULTS.rowHeight : 72;
+    return measured > 0 ? measured : fallback;
+  }
+
+  function inboxWindow() {
+    const win = window.ZainBotInboxWindow;
+    const list = document.getElementById('chatListContainer');
+    if (!win || typeof win.computeWindow !== 'function' || !list) {
+      return { start: 0, end: conversations.length, padTop: 0, padBottom: 0, windowSize: conversations.length };
+    }
+    return win.computeWindow({
+      total: conversations.length,
+      rowHeight: inboxRowHeight(),
+      viewportHeight: list.clientHeight || 0,
+      scrollTop: list.scrollTop || 0,
+    });
+  }
+
+  function inboxSpacer(id, height) {
+    const spacer = document.createElement('div');
+    spacer.id = id;
+    spacer.setAttribute('aria-hidden', 'true');
+    spacer.style.cssText = `height:${Math.max(0, Math.round(height))}px; flex:0 0 auto;`;
+    return spacer;
+  }
+
+  let inboxScrollFrame = null;
+  let inboxWindowKey = null;
+
+  function onInboxScroll() {
+    if (inboxScrollFrame !== null) return;
+    const schedule = window.requestAnimationFrame || ((cb) => setTimeout(cb, 16));
+    inboxScrollFrame = schedule(() => {
+      inboxScrollFrame = null;
+      const next = inboxWindow();
+      const key = `${next.start}:${next.end}:${conversations.length}`;
+      // Re-render only when the visible slice actually changed, so a small
+      // scroll does not rebuild the list on every frame.
+      if (key !== inboxWindowKey) renderChatList();
+    });
+  }
+
   function patchChatRow(chat) {
     if (!chat || chat._id === undefined || chat._id === null) return false;
     const row = chatRowElement(chat._id);
@@ -1170,6 +1223,12 @@
 
   function renderChatList() {
     const chatListContainer = document.getElementById('chatListContainer');
+    // A windowed re-render replaces the rows, so a focused row would lose the
+    // keyboard. Remember which conversation had focus and give it back.
+    const focused = document.activeElement && document.activeElement.closest
+      ? document.activeElement.closest('[data-conv-id]')
+      : null;
+    const focusedConvId = focused ? focused.dataset.convId : null;
     chatListContainer.setAttribute('aria-busy', 'false');
     chatListContainer.innerHTML = '';
     const t = translations[currentLanguage] || translations.en;
@@ -1180,7 +1239,16 @@
       return bHas - aHas;
     });
 
-    sortedConversations.forEach(chat => {
+    // Point 23: only the rows in view exist in the DOM. There is no cache of
+    // rendered rows: a row that scrolls out and back is rebuilt from
+    // `conversations`, which is the same model patchChatRow reads, so it cannot
+    // come back stale.
+    const windowed = inboxWindow();
+    inboxWindowKey = `${windowed.start}:${windowed.end}:${conversations.length}`;
+    if (windowed.padTop > 0) chatListContainer.appendChild(inboxSpacer('inboxTopSpacer', windowed.padTop));
+    const visible = sortedConversations.slice(windowed.start, windowed.end);
+
+    visible.forEach(chat => {
       const item = document.createElement('div');
       item.className = `chat-item ${selectedConversationId === chat._id ? 'active' : ''}`;
       // Point 26: the row carries its conversation id so a single change can be
@@ -1219,6 +1287,13 @@
 
       chatListContainer.appendChild(item);
     });
+
+    if (focusedConvId) {
+      const again = chatListContainer.querySelector(`[data-conv-id="${focusedConvId}"]`);
+      if (again && typeof again.focus === 'function') again.focus({ preventScroll: true });
+    }
+
+    if (windowed.padBottom > 0) chatListContainer.appendChild(inboxSpacer('inboxBottomSpacer', windowed.padBottom));
 
     if (inboxHasMore) {
       const more = document.createElement('button');
