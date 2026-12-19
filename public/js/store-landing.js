@@ -103,7 +103,7 @@
       document.body.setAttribute('data-layout', templateId);
       try {
         const f = document.createElement('link'); f.rel = 'stylesheet';
-        f.href = 'https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap';
+        f.href = '/css/fonts.css?v=20261219-fonts';
         document.head.appendChild(f);
       } catch (_) {}
       try { await loadCSS('/css/storefront-polish.css?v=20261128-2'); } catch (_) {}
