@@ -67,8 +67,8 @@ test('adapter exposes the §7.4 contract and loads dictionaries synchronously be
   assert.match(translationsScript, /window\.DASHBOARD_TRANSLATIONS = \{/, 'dictionaries are defined on window.DASHBOARD_TRANSLATIONS');
   assert.match(
     dashboardHtml,
-    /<script src="js\/dashboard-translations\.js\?v=20261219-inbox-pages"><\/script>\s*<script src="js\/inbox-window\.js\?v=20261219-window"><\/script>\s*<script src="js\/dashboard_new\.js\?v=20261219-window"><\/script>/,
-    'dashboard-translations.js loads immediately before inbox-window.js and dashboard_new.js?v=20261219-window',
+    /<script src="js\/dashboard-translations\.js\?v=20261219-inbox-pages"><\/script>\s*<script src="js\/inbox-window\.js\?v=20261219-window-off"><\/script>\s*<script src="js\/dashboard_new\.js\?v=20261219-window-off"><\/script>/,
+    'dashboard-translations.js loads immediately before inbox-window.js and dashboard_new.js?v=20261219-window-off',
   );
   assert.doesNotMatch(dashboardScript, /fetch\(['"`][^'"`]*lang[^'"`]*['"`]/i, 'no remote dictionary loading');
 });
