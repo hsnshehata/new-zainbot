@@ -119,6 +119,57 @@ function shareRead(key, operation) {
   return pending.then(copyJsonValue);
 }
 
+/**
+ * Collapse a burst of input events into one trailing call.
+ * `cancel()` drops a pending call (a cleared field, a closed panel). The wait
+ * decides when the request is sent, never how long it may take.
+ */
+function debounce(fn, waitMs) {
+  let timer = null;
+  const debounced = (...args) => {
+    if (timer !== null) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      fn(...args);
+    }, waitMs);
+  };
+  debounced.cancel = () => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  };
+  return debounced;
+}
+
+/**
+ * "Latest request wins" for an input whose results are fetched.
+ * `begin()` aborts whatever is still in flight and returns a fresh signal, so
+ * a superseded search never lands after the newer one. A caller that finds its
+ * own signal aborted knows a newer search replaced it: it must not touch the
+ * DOM and must not report the cancellation as a failure.
+ */
+function createRequestGate() {
+  let current = null;
+  return {
+    begin() {
+      if (current) {
+        try {
+          current.abort();
+        } catch (_ignored) {
+          /* Already settled — nothing to cancel. */
+        }
+      }
+      current = new AbortController();
+      return current.signal;
+    },
+    isCurrent(signal) {
+      return Boolean(current) && current.signal === signal;
+    },
+    clear(signal) {
+      if (current && current.signal === signal) current = null;
+    },
+  };
+}
+
 function getStoredToken() {
   try {
     if (typeof localStorage === 'undefined') return null;
@@ -603,6 +654,8 @@ const ZainBotRequest = {
   fetchBlob,
   runExclusive,
   shareRead,
+  debounce,
+  createRequestGate,
   RequestError,
   DEFAULT_READ_TIMEOUT_MS,
   DEFAULT_BLOB_FILENAME,
