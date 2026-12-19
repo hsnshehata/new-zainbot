@@ -40,6 +40,51 @@ function tokenUsageFrom(response) {
   };
 }
 
+// Point 12: a retry is never immediate. The delay grows exponentially with
+// every retry in the run (same candidate or the next one) and carries jitter,
+// so requests that failed together do not retry together. Half of the window
+// is fixed, half is random: a retry always waits at least half its ceiling,
+// which is what stops a provider that just failed from being hit again in the
+// same millisecond. The run's total backoff is capped so a merchant's reply
+// never waits on backoff alone.
+const RETRY_BASE_DELAY_MS = 250;
+const RETRY_MAX_DELAY_MS = 2000;
+const RETRY_TOTAL_BUDGET_MS = 3000;
+
+function computeRetryDelayMs(retryIndex, random = Math.random) {
+  if (!(retryIndex >= 1)) return 0;
+  const ceiling = Math.min(
+    RETRY_MAX_DELAY_MS,
+    RETRY_BASE_DELAY_MS * 2 ** (retryIndex - 1)
+  );
+  const fixed = ceiling / 2;
+  return Math.round(fixed + random() * fixed);
+}
+
+/** Resolves after `ms`, or early when `signal` aborts (the caller decides what
+ *  an abort means). Never rejects: a cancelled wait is not a failure here. */
+function waitFor(ms, signal) {
+  if (!(ms > 0)) return Promise.resolve();
+  return new Promise((resolve) => {
+    let timer = null;
+    const finish = () => {
+      if (timer !== null) clearTimeout(timer);
+      if (signal && typeof signal.removeEventListener === 'function') {
+        signal.removeEventListener('abort', finish);
+      }
+      resolve();
+    };
+    if (signal && signal.aborted) {
+      resolve();
+      return;
+    }
+    timer = setTimeout(finish, ms);
+    if (signal && typeof signal.addEventListener === 'function') {
+      signal.addEventListener('abort', finish, { once: true });
+    }
+  });
+}
+
 function createAiCompletionOrchestrator(deps = {}) {
   const models = deps.models || {};
   const sendCompletion = deps.sendCompletion;
@@ -47,6 +92,9 @@ function createAiCompletionOrchestrator(deps = {}) {
   const environment = deps.environment || process.env;
   const userLoader = deps.userLoader || (async () => null);
   const log = deps.logger || logger;
+  // Injected in tests so backoff is asserted without real waiting.
+  const random = typeof deps.random === 'function' ? deps.random : Math.random;
+  const wait = typeof deps.wait === 'function' ? deps.wait : waitFor;
   // One breaker per orchestrator instance; aiFailover builds this module once,
   // so cooldowns persist across requests within the process.
   const breaker = deps.breaker
@@ -132,7 +180,28 @@ function createAiCompletionOrchestrator(deps = {}) {
 
     const requestId = crypto.randomUUID();
     let runningAttempt = 0;
+    let lastError = null;
     let breakerSkips = 0;
+    let retries = 0;
+    let backoffSpentMs = 0;
+
+    // Counts every retry in the run, whatever candidate it lands on, and
+    // waits before the next dispatch. Budget-capped and abort-aware.
+    async function backoffBeforeRetry() {
+      retries += 1;
+      const remainingBudget = RETRY_TOTAL_BUDGET_MS - backoffSpentMs;
+      if (remainingBudget <= 0) return;
+      const delayMs = Math.min(computeRetryDelayMs(retries, random), remainingBudget);
+      if (delayMs <= 0) return;
+      backoffSpentMs += delayMs;
+      log.warn('ai_auto_retry_backoff', {
+        requestId,
+        retry: retries,
+        delayMs,
+        backoffSpentMs,
+      });
+      await wait(delayMs, options?.signal);
+    }
 
     for (let index = 0; index < resolution.candidates.length; index += 1) {
       const candidate = resolution.candidates[index];
@@ -179,6 +248,7 @@ function createAiCompletionOrchestrator(deps = {}) {
         continue;
       }
 
+      let retryableFailure = false;
       for (let attemptInCandidate = 1; attemptInCandidate <= candidate.maxAttempts; attemptInCandidate += 1) {
         runningAttempt += 1;
         const startedAt = Date.now();
@@ -264,6 +334,8 @@ function createAiCompletionOrchestrator(deps = {}) {
           }
 
           if (!classification.retryable || attemptInCandidate >= candidate.maxAttempts) {
+            retryableFailure = Boolean(classification.retryable);
+            lastError = error;
             break;
           }
           log.warn('ai_auto_candidate_retrying', {
@@ -273,7 +345,14 @@ function createAiCompletionOrchestrator(deps = {}) {
             attemptInCandidate,
             category: classification.category,
           });
+          await backoffBeforeRetry();
+          if (options?.signal?.aborted) throw error;
         }
+      }
+
+      if (retryableFailure && index < resolution.candidates.length - 1) {
+        await backoffBeforeRetry();
+        if (options?.signal?.aborted && lastError) throw lastError;
       }
     }
 
@@ -289,7 +368,7 @@ function createAiCompletionOrchestrator(deps = {}) {
 
   return {
     runAutoCompletion,
-    _internals: { tokenUsageFrom },
+    _internals: { tokenUsageFrom, computeRetryDelayMs },
   };
 }
 

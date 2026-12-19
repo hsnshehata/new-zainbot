@@ -250,3 +250,251 @@ describe('aiCompletionOrchestrator', () => {
     assert.equal(dispatched, false);
   });
 });
+
+// ---------- point 12: backoff + jitter on every retry ----------
+
+function autoPolicyWithAttempts(setup, maxAttempts) {
+  const policy = autoPolicy(setup);
+  policy[0].steps.forEach((step) => { step.maxAttempts = maxAttempts; });
+  return policy;
+}
+
+function retryableError(kind = 'timeout') {
+  const error = new Error('provider unavailable');
+  if (kind === 'timeout') error.code = 'ETIMEDOUT';
+  else error.status = 429;
+  return error;
+}
+
+describe('aiCompletionOrchestrator backoff', () => {
+  test('the delay grows exponentially and carries jitter inside each window', () => {
+    const { computeRetryDelayMs } = createAiCompletionOrchestrator({
+      models: makeModels({}),
+      environment: testEnvironment(),
+    })._internals;
+
+    // 250ms base, doubling, capped at 2000ms. Half fixed, half random.
+    assert.equal(computeRetryDelayMs(1, () => 0), 125);
+    assert.equal(computeRetryDelayMs(1, () => 1), 250);
+    assert.equal(computeRetryDelayMs(2, () => 0), 250);
+    assert.equal(computeRetryDelayMs(2, () => 1), 500);
+    assert.equal(computeRetryDelayMs(3, () => 1), 1000);
+    assert.equal(computeRetryDelayMs(4, () => 1), 2000);
+    assert.equal(computeRetryDelayMs(5, () => 1), 2000, 'the ceiling is capped at 2s');
+    assert.equal(computeRetryDelayMs(0, () => 1), 0, 'there is no delay before the first attempt');
+
+    // Jitter is real: the same retry index spans its window rather than
+    // returning one fixed number.
+    const seen = new Set();
+    for (let i = 0; i <= 20; i += 1) seen.add(computeRetryDelayMs(3, () => i / 20));
+    assert.ok(seen.size > 10, 'the delay must vary with the random draw');
+    for (const value of seen) {
+      assert.ok(value >= 500 && value <= 1000, `delay ${value} must stay inside its window`);
+    }
+  });
+
+  test('a same-candidate retry waits, and waits longer each time', async () => {
+    const setup = baseSetup();
+    const delays = [];
+    const models = makeModels({
+      policies: autoPolicyWithAttempts(setup, 3),
+      catalog: setup.catalog,
+      credentials: setup.credentials,
+    });
+    let calls = 0;
+
+    const orchestrator = createAiCompletionOrchestrator({
+      models,
+      environment: setup.environment,
+      userLoader: async () => setup.user,
+      random: () => 1,
+      wait: async (ms) => { delays.push(ms); },
+      sendCompletion: async () => {
+        calls += 1;
+        if (calls <= 2) throw retryableError('timeout');
+        return { choices: [{ message: { content: 'ok' } }] };
+      },
+    });
+
+    const result = await orchestrator.runAutoCompletion({ bot: setup.bot, options: setup.options });
+    assert.equal(result.response.choices[0].message.content, 'ok');
+    assert.deepEqual(delays, [250, 500], 'each retry waits longer than the one before');
+  });
+
+  test('falling back to another candidate also waits instead of retrying immediately', async () => {
+    const setup = baseSetup();
+    const delays = [];
+    const models = makeModels({
+      policies: autoPolicyWithAttempts(setup, 1),
+      catalog: setup.catalog,
+      credentials: setup.credentials,
+    });
+    let calls = 0;
+
+    const orchestrator = createAiCompletionOrchestrator({
+      models,
+      environment: setup.environment,
+      userLoader: async () => setup.user,
+      random: () => 1,
+      wait: async (ms) => { delays.push(ms); },
+      sendCompletion: async ({ provider }) => {
+        calls += 1;
+        if (provider === 'openai') throw retryableError('rate_limit');
+        return { choices: [{ message: { content: 'from the second provider' } }] };
+      },
+    });
+
+    const result = await orchestrator.runAutoCompletion({ bot: setup.bot, options: setup.options });
+    assert.equal(result.response.choices[0].message.content, 'from the second provider');
+    assert.equal(calls, 2);
+    assert.deepEqual(delays, [250], 'the fallback dispatch waits too');
+  });
+
+  test('the run\'s total backoff is capped, so a reply never waits on backoff alone', async () => {
+    const setup = baseSetup();
+    const delays = [];
+    const models = makeModels({
+      policies: autoPolicyWithAttempts(setup, 4),
+      catalog: setup.catalog,
+      credentials: setup.credentials,
+    });
+
+    const orchestrator = createAiCompletionOrchestrator({
+      models,
+      environment: setup.environment,
+      userLoader: async () => setup.user,
+      random: () => 1,
+      wait: async (ms) => { delays.push(ms); },
+      sendCompletion: async () => { throw retryableError('timeout'); },
+    });
+
+    await assert.rejects(
+      () => orchestrator.runAutoCompletion({ bot: setup.bot, options: setup.options }),
+      (error) => error.code === 'AI_ROUTE_EXHAUSTED'
+    );
+
+    // 250 + 500 + 1000 = 1750, then the 2000ms step is clamped to the 1250 left.
+    assert.deepEqual(delays, [250, 500, 1000, 1250]);
+    const total = delays.reduce((sum, value) => sum + value, 0);
+    assert.equal(total, 3000, 'backoff must never exceed its budget');
+    assert.ok(delays.every((value) => value > 0), 'a budget-exhausted retry waits zero, it is not recorded');
+  });
+
+  test('a first-attempt success waits for nothing', async () => {
+    const setup = baseSetup();
+    const delays = [];
+    const models = makeModels({
+      policies: autoPolicy(setup),
+      catalog: setup.catalog,
+      credentials: setup.credentials,
+    });
+
+    const orchestrator = createAiCompletionOrchestrator({
+      models,
+      environment: setup.environment,
+      userLoader: async () => setup.user,
+      random: () => 1,
+      wait: async (ms) => { delays.push(ms); },
+      sendCompletion: async () => ({ choices: [{ message: { content: 'ok' } }] }),
+    });
+
+    await orchestrator.runAutoCompletion({ bot: setup.bot, options: setup.options });
+    assert.deepEqual(delays, [], 'a healthy first call must not be delayed');
+  });
+
+  test('a non-retryable failure moves on without waiting', async () => {
+    const setup = baseSetup();
+    const delays = [];
+    const models = makeModels({
+      policies: autoPolicy(setup),
+      catalog: setup.catalog,
+      credentials: setup.credentials,
+    });
+
+    const orchestrator = createAiCompletionOrchestrator({
+      models,
+      environment: setup.environment,
+      userLoader: async () => setup.user,
+      random: () => 1,
+      wait: async (ms) => { delays.push(ms); },
+      sendCompletion: async () => {
+        const error = new Error('bad key');
+        error.status = 401;
+        throw error;
+      },
+    });
+
+    await assert.rejects(
+      () => orchestrator.runAutoCompletion({ bot: setup.bot, options: setup.options }),
+      (error) => error.code === 'AI_ROUTE_EXHAUSTED'
+    );
+    assert.deepEqual(delays, [], 'a dead credential is skipped at once, not backed off');
+  });
+
+  test('an abort during the wait stops the run instead of dispatching again', async () => {
+    const setup = baseSetup();
+    const controller = new AbortController();
+    const models = makeModels({
+      policies: autoPolicyWithAttempts(setup, 3),
+      catalog: setup.catalog,
+      credentials: setup.credentials,
+    });
+    let calls = 0;
+
+    const orchestrator = createAiCompletionOrchestrator({
+      models,
+      environment: setup.environment,
+      userLoader: async () => setup.user,
+      random: () => 1,
+      wait: async () => { controller.abort(); },
+      sendCompletion: async () => {
+        calls += 1;
+        throw retryableError('timeout');
+      },
+    });
+
+    await assert.rejects(
+      () => orchestrator.runAutoCompletion({
+        bot: setup.bot,
+        options: { ...setup.options, signal: controller.signal },
+      }),
+      (error) => error.code === 'ETIMEDOUT'
+    );
+    assert.equal(calls, 1, 'a cancelled request must not be retried');
+  });
+
+  test('the wait honours the abort signal and resolves early instead of holding the run', async () => {
+    const setup = baseSetup();
+    const controller = new AbortController();
+    const models = makeModels({
+      policies: autoPolicy(setup),
+      catalog: setup.catalog,
+      credentials: setup.credentials,
+    });
+    const startedAt = Date.now();
+
+    const orchestrator = createAiCompletionOrchestrator({
+      models,
+      environment: setup.environment,
+      userLoader: async () => setup.user,
+      // Real wait, real abort: the sleep must end the moment the signal fires.
+      random: () => 1,
+      sendCompletion: async () => {
+        setTimeout(() => controller.abort(), 10);
+        throw retryableError('timeout');
+      },
+    });
+
+    await assert.rejects(
+      () => orchestrator.runAutoCompletion({
+        bot: setup.bot,
+        options: { ...setup.options, signal: controller.signal },
+      }),
+      (error) => error.code === 'ETIMEDOUT'
+    );
+    assert.ok(
+      Date.now() - startedAt < 240,
+      'the run must end on the abort, not after the 250ms backoff'
+    );
+  });
+});
