@@ -6,6 +6,12 @@ const messageSchema = new mongoose.Schema({
   content: { type: String, required: true },
   messageId: { type: String }, // Unique message ID from webhook
   timestamp: { type: Date, default: Date.now },
+  // How the message arrived: 'text', 'voice' or 'image' for new messages.
+  // Additive and nullable on purpose: documents written before this existed
+  // simply have no value, nothing reads it yet, and no query, index or
+  // validation depends on it. A voice note is transcribed before it is stored,
+  // so without this the fact that it was audio is lost for good.
+  source: { type: String, default: null },
 });
 
 const conversationSchema = new mongoose.Schema({

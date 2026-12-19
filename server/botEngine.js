@@ -1624,7 +1624,8 @@ async function processMessage(botId, userId, message, isImage = false, isVoice =
       role: 'user', 
       content: userMessageContent, 
       timestamp: new Date(),
-      messageId: incomingMessageId 
+      messageId: incomingMessageId,
+      source: isVoice ? 'voice' : (isImage ? 'image' : 'text'),
     });
 
     await conversation.save();
