@@ -38,6 +38,30 @@ const getApiUrl = (method) => {
   return `https://api.telegram.org/bot${BOT_TOKEN}/${method}`;
 };
 
+/**
+ * Fetch a file Telegram is holding (a voice note, for instance) and return its
+ * bytes. Telegram serves files in two steps: getFile gives a file_path, and the
+ * bytes come from /file/bot<token>/<file_path>. Returns null rather than
+ * throwing when the file is unavailable, so a caller can answer the customer
+ * instead of dropping the message silently.
+ */
+async function downloadTelegramFile(fileId) {
+  if (!fileId) return null;
+  try {
+    const meta = await axios.get(getApiUrl('getFile'), { params: { file_id: fileId }, timeout: 15000 });
+    const filePath = meta?.data?.result?.file_path;
+    if (!filePath) return null;
+    const url = `https://api.telegram.org/file/bot${BOT_TOKEN}/${filePath}`;
+    const res = await axios.get(url, { responseType: 'arraybuffer', timeout: 30000 });
+    const buffer = Buffer.from(res.data);
+    if (!buffer.length) return null;
+    return { buffer, filename: filePath.split('/').pop() || 'voice.ogg' };
+  } catch (err) {
+    logger.warn('telegram_file_download_failed', { err: err?.message || String(err) });
+    return null;
+  }
+}
+
 async function sendTelegramMessage(chatId, text, extra = {}) {
   if (!chatId || !text) {
     return { ok: false, reason: 'missing_parameters' };
@@ -283,6 +307,7 @@ module.exports = {
   unlinkBot,
   updateBotPrefs,
   sendTelegramMessage,
+  downloadTelegramFile,
   answerCallbackQuery,
   notifyNewOrder,
   notifyOrderStatus,

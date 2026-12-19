@@ -14,6 +14,7 @@ const {
   unlinkBot,
   updateBotPrefs,
   sendTelegramMessage,
+  downloadTelegramFile,
   answerCallbackQuery,
   getDestination,
 } = require('../services/telegramService');
@@ -633,9 +634,45 @@ exports.handleWebhook = async (req, res) => {
 
     const chatId = message.chat.id;
     const username = message.from?.username || '';
-    const text = (message.text || '').trim();
+    let text = (message.text || '').trim();
+
+    // A voice note is a question like any other. Transcribe it through the same
+    // path Messenger and WhatsApp use, and if that fails ask the person to type
+    // or resend - never answer a spoken question with an unrelated instruction.
+    const voice = message.voice || message.audio;
+    if (!text && voice) {
+      const file = await downloadTelegramFile(voice.file_id);
+      if (file) {
+        try {
+          const { transcribeAudioBuffer } = require('../services/voiceTranscription');
+          const result = await transcribeAudioBuffer({
+            buffer: file.buffer,
+            filename: file.filename,
+            contentType: voice.mime_type || 'audio/ogg',
+          });
+          text = String((result && result.text) || '').trim();
+          logger.info('telegram_voice_transcribed', { chatId: String(chatId), transcriptLength: text.length });
+        } catch (err) {
+          logger.error('telegram_voice_transcription_failed', { chatId: String(chatId), err: err?.message || String(err) });
+        }
+      }
+      if (!text) {
+        await sendTelegramMessage(chatId, 'عذرًا، لم أتمكن من سماع الرسالة الصوتية. ممكن تبعتها تاني أو تكتب سؤالك؟');
+        return res.status(200).json({ ok: true });
+      }
+    }
 
     if (!text) {
+      // Only a message that genuinely carries no content gets the linking line.
+      // Anything else we cannot read yet says so, instead of pointing the person
+      // at a link code that has nothing to do with what they sent.
+      const unreadable = message.photo || message.document || message.sticker
+        || message.video || message.video_note || message.animation || message.location || message.contact;
+      if (unreadable) {
+        logger.info('telegram_unsupported_message_type', { chatId: String(chatId), keys: Object.keys(message).filter((k) => !['chat', 'from', 'message_id', 'date'].includes(k)) });
+        await sendTelegramMessage(chatId, 'عذرًا، مش بقدر أقرأ النوع ده من الرسائل لسه. ممكن تكتب سؤالك أو تبعت رسالة صوتية؟');
+        return res.status(200).json({ ok: true });
+      }
       await sendTelegramMessage(chatId, 'مرحباً! أرسل كود الربط من لوحة التحكم لإتمام الربط.');
       return res.status(200).json({ ok: true });
     }
