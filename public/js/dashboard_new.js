@@ -224,8 +224,40 @@
     return localStorage.getItem('token');
   }
 
+  // Point 3: an identical read that is already in flight is not sent twice.
+  // Only a GET with no body, no caller-supplied signal and no custom headers
+  // is shareable: a caller that passes its own AbortController wants its own
+  // lifecycle (the debounced search inputs, point 4), and a custom header can
+  // change what the endpoint answers. Nothing is cached — the entry is gone
+  // the moment the read settles, so the next call still goes to the network.
+  function sharedReadKey(url, options, operation, timeoutMs) {
+    if (operation === 'mutation') return null;
+    const opts = options || {};
+    const method = String(opts.method || 'GET').toUpperCase();
+    if (method !== 'GET') return null;
+    if (opts.body !== undefined && opts.body !== null) return null;
+    if (opts.signal) return null;
+    if (opts.headers && Object.keys(opts.headers).length > 0) return null;
+    return `read:${operation}:${timeoutMs == null ? 'default' : timeoutMs}:${getToken() || 'anonymous'}:${url}`;
+  }
+
+  function shareReadWhenPossible(key, run) {
+    const core = window.ZainBotRequest;
+    if (key && core && typeof core.shareRead === 'function') {
+      return core.shareRead(key, run);
+    }
+    return run();
+  }
+
   // Helper: API calls with JWT auth header
   async function apiFetch(url, options = {}) {
+    return shareReadWhenPossible(
+      sharedReadKey(url, options, 'read', null),
+      () => apiFetchOnce(url, options)
+    );
+  }
+
+  async function apiFetchOnce(url, options = {}) {
     const token = getToken();
     const headers = {
       'Content-Type': 'application/json',
@@ -260,11 +292,14 @@
   function dashboardRequest(url, options, policy) {
     const core = window.ZainBotRequest;
     if (core && typeof core.requestJson === 'function') {
-      return core.requestJson(url, options || {}, {
-        operation: (policy && policy.operation) || 'read',
-        timeoutMs: policy && policy.timeoutMs,
+      const operation = (policy && policy.operation) || 'read';
+      const timeoutMs = policy && policy.timeoutMs;
+      const run = () => core.requestJson(url, options || {}, {
+        operation,
+        timeoutMs,
         onUnauthorized: () => { clearSessionKeys(); window.location.href = '/login'; },
       });
+      return shareReadWhenPossible(sharedReadKey(url, options, operation, timeoutMs), run);
     }
     return apiFetch(url, options);
   }
