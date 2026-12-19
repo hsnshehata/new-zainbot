@@ -343,6 +343,9 @@ function normalizeMessagePreview(m) {
 
 const CONVERSATION_SUMMARY_PROJECT = Object.freeze({
   _id: 1,
+  // The keyset cursor is built from (lastMessageAt, _id), so the summary has
+  // to carry the sort key as well as the row itself.
+  lastMessageAt: 1,
   botId: 1,
   userId: 1,
   username: 1,
@@ -482,6 +485,21 @@ router.get("/conversations", authenticate, loadAccessibleBot, async (req, res) =
       typeof req.query.channel === "string" ? req.query.channel.trim() : "";
     const hasTwoSided = isTruthyFlag(req.query.hasTwoSided);
     const requestedLimit = parseOptionalPositiveLimit(req.query.limit);
+    // Point 5: the feed pages by keyset, not by offset. The cursor carries the
+    // sort key of the last row the caller already has, so the next page starts
+    // exactly there and the query stays on the lastMessageAt index.
+    const rawCursor = typeof req.query.cursor === "string" ? req.query.cursor.trim() : "";
+    let cursorKey = null;
+    if (rawCursor) {
+      if (!INBOX_SORT_BY_LAST_MESSAGE_AT) {
+        return res.status(400).json({ success: false, code: "cursor_requires_last_message_at_sort" });
+      }
+      try {
+        cursorKey = messagesController.decodeInboxCursor(rawCursor);
+      } catch (cursorErr) {
+        return res.status(400).json({ success: false, code: "cursor_invalid" });
+      }
+    }
 
     // Find conversations matching either ObjectId or String representation
     const idFilters = mongoose.Types.ObjectId.isValid(botId)
@@ -496,17 +514,36 @@ router.get("/conversations", authenticate, loadAccessibleBot, async (req, res) =
       matchConditions.push(...buildTwoSidedMessageConditions());
     }
 
-    const matchFilter =
+    let matchFilter =
       matchConditions.length === 1 ? matchConditions[0] : { $and: matchConditions };
+    if (cursorKey) {
+      matchFilter = {
+        $and: [
+          matchFilter,
+          {
+            $or: [
+              { lastMessageAt: { $lt: cursorKey.lastMessageAt } },
+              { lastMessageAt: cursorKey.lastMessageAt, _id: { $lt: cursorKey.id } },
+            ],
+          },
+        ],
+      };
+    }
 
+    // The onboarding/existence probe (hasTwoSided) is not a page: it keeps its
+    // exact $limit. Only the feed asks for one extra row, which is how it knows
+    // another page exists without a count query.
+    const paged = Boolean(requestedLimit) && !hasTwoSided;
     const pipeline = buildConversationSummariesPipeline({
       matchFilter,
       hasTwoSided,
-      requestedLimit,
+      requestedLimit: paged ? requestedLimit + 1 : requestedLimit,
       sortByLastMessageAt: INBOX_SORT_BY_LAST_MESSAGE_AT,
     });
 
-    const conversations = await Conversation.aggregate(pipeline);
+    const fetched = await Conversation.aggregate(pipeline);
+    const hasMore = paged && fetched.length > requestedLimit;
+    const conversations = hasMore ? fetched.slice(0, requestedLimit) : fetched;
 
     // Enrich inbox conversations with active pending CopilotDrafts (best-effort)
     const pendingDraftByConv = new Map();
@@ -555,9 +592,19 @@ router.get("/conversations", authenticate, loadAccessibleBot, async (req, res) =
       return summary;
     });
 
+    const lastRow = conversations[conversations.length - 1];
+    const nextCursor = hasMore && lastRow && lastRow.lastMessageAt && lastRow._id
+      ? messagesController.encodeInboxCursor({
+        lastMessageAt: new Date(lastRow.lastMessageAt),
+        id: lastRow._id,
+      })
+      : null;
+
     res.status(200).json({
       success: true,
       data: normalizedData,
+      hasMore,
+      nextCursor,
     });
   } catch (err) {
     logger.error("Error in get conversations route", { err });
