@@ -99,7 +99,9 @@ test('no-bot resets selection and disables the composer', () => {
 
 test('inbox list renders lastMessage summaries and loads full thread on demand via per-conversation route', () => {
   const list = sliceBetween('function renderChatList', 'function renderChatMessages');
-  assert.match(list, /chat\.lastMessage/, 'list preview reads projected lastMessage summary');
+  assert.match(list, /lastMessagePreview\(chat\)/, 'the row preview comes from the shared helper');
+  const previewHelper = sliceBetween('function lastMessagePreview', 'function draftBadgeHtml');
+  assert.match(previewHelper, /chat\.lastMessage/, 'the preview reads the projected lastMessage summary');
 
   const select = sliceBetween('async function selectChat', '// Handle take-over manual reply');
   assert.match(select, /selectChatRun/, 'thread fetch is generation-guarded against rapid clicks');
