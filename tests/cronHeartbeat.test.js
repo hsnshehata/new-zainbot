@@ -133,3 +133,36 @@ test('every scheduled timer recovers a slot the scheduler stepped over', () => {
   const recovers = (source.match(/recoverMissedExecutions: true/g) || []).length;
   assert.equal(recovers, schedules, `every cron.schedule must set recoverMissedExecutions (${recovers} of ${schedules})`);
 });
+
+test('the same slot fires once, however many times node-cron replays it', async () => {
+  const { withCronHeartbeat } = require('../server/cronJobs');
+  const { seen, restore } = captureLogs();
+  let ran = 0;
+  try {
+    const wrapped = withCronHeartbeat('test_dedupe', async () => { ran += 1; return { sent: 1 }; });
+    const base = Math.floor((Date.now() - 2000) / 1000) * 1000;
+    await wrapped(new Date(base + 150));
+    // node-cron's look-back rebuilds the same slot with its milliseconds intact,
+    // which is how a single slot came to run twice in production.
+    await wrapped(new Date(base + 550));
+  } finally {
+    restore();
+  }
+  assert.equal(ran, 1, 'one slot must run the job once');
+  assert.equal(seen.filter(([level, tag]) => tag === 'cron_heartbeat').length, 1, 'and leave one heartbeat');
+});
+
+test('the next slot still runs after a replayed one', async () => {
+  const { withCronHeartbeat } = require('../server/cronJobs');
+  const { seen, restore } = captureLogs();
+  let ran = 0;
+  try {
+    const wrapped = withCronHeartbeat('test_next_slot', async () => { ran += 1; return { sent: 1 }; });
+    await wrapped(new Date(Date.now() - 1500));
+    await wrapped(new Date(Date.now() - 500));
+  } finally {
+    restore();
+  }
+  assert.equal(ran, 2, 'a later slot must not be swallowed by the dedupe');
+  assert.equal(seen.filter(([level, tag]) => tag === 'cron_heartbeat').length, 2);
+});
