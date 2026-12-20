@@ -85,7 +85,7 @@ function withCronHeartbeat(name, fn, didWork = (result) => Boolean(result && (
 const { redactSensitive } = require('./utils/logSanitize');
 const { buildLowStockMessage } = require('./services/lowStockDigest');
 const { dispatchMultiChannelNotification } = require('./services/notificationDispatcher');
-const { lowStockAlertKey, dailyDigestKey } = require('./services/dispatchKeys');
+const { lowStockAlertKey, dailyDigestKey, assistantReminderKey } = require('./services/dispatchKeys');
 const { exchangeLongLivedToken, getFacebookAppCredentials, classifyGraphFailure } = require('./services/metaAppCredentials');
 const { decryptChannelToken } = require('./services/channelTokenCrypto');
 
@@ -774,6 +774,7 @@ async function sendDueReminders({ now = new Date(), limit = 50 } = {}) {
       await dispatchMultiChannelNotification({
         userId: reminder.user,
         event: 'assistant_reminder',
+        eventKey: assistantReminderKey(reminder._id),
         data: {
           message: `⏰ تذكير: ${reminder.text}`,
           dueAt: reminder.dueAt,

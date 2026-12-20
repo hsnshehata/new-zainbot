@@ -34,6 +34,7 @@ const copilotService = require('./services/copilotService');
 const { checkPlanLimitsAndIncrement, settleMessageQuota } = require('./services/billingLimits');
 const { dispatchWebhook } = require('./services/webhookDispatcher');
 const { dispatchMultiChannelNotification } = require('./services/notificationDispatcher');
+const { inboundEventKey } = require('./services/dispatchKeys');
 const { describeCaughtError } = require('./services/metaSendErrors');
 const { redactSensitive } = require('./utils/logSanitize');
 const { transcribeAudioBuffer } = require('./services/voiceTranscription');
@@ -1246,7 +1247,7 @@ async function extractBookingIntent({ bot, channel, userMessageContent, conversa
   }
 }
 
-async function autoClassifyConversation({ bot, conversation, userMessageContent }) {
+async function autoClassifyConversation({ bot, conversation, userMessageContent, messageId = null }) {
   try {
     if (!userMessageContent || typeof userMessageContent !== 'string') return;
     if (bot?.agentTools?.messageClassificationTool?.enabled === false) return;
@@ -1286,6 +1287,7 @@ async function autoClassifyConversation({ bot, conversation, userMessageContent 
         userId: bot.userId,
         botId: bot._id,
         event: 'urgent_complaint',
+        eventKey: inboundEventKey('urgent_complaint', messageId),
         data: {
           customerName: conversation.sourceUsername || 'عميل',
           customerPhone: conversation.userId,
@@ -1448,6 +1450,7 @@ async function processMessage(botId, userId, message, isImage = false, isVoice =
           userId: bot.userId,
           botId: bot._id,
           event: 'human_handoff',
+          eventKey: inboundEventKey('human_handoff', messageId),
           data: {
             customerName: finalUsername || conversation.sourceUsername || 'عميل',
             customerPhone: finalUserId,
@@ -1716,6 +1719,7 @@ async function processMessage(botId, userId, message, isImage = false, isVoice =
         bot,
         conversation,
         userMessageContent,
+        messageId,
       });
     } catch (e) {
       logger.warn('order_booking_classification_extraction_error', { err: describeCaughtError(e) });

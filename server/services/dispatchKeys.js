@@ -41,10 +41,25 @@ function copilotDraftKey(draftId) {
   return `copilot_draft:${draftId}`;
 }
 
+// A customer message can raise a complaint or a handoff, and the same conversation can
+// raise both more than once. The inbound message id is the identity: the same delivery
+// seen twice is one alert, a new message is a new one. When the channel gave us no id
+// there is nothing to key on, so the caller leaves the dispatch unkeyed.
+function inboundEventKey(event, messageId) {
+  if (!messageId) return null;
+  return `${event}:${messageId}`;
+}
+
+function assistantReminderKey(reminderId) {
+  return `assistant_reminder:${reminderId}`;
+}
+
 module.exports = {
   lowStockAlertKey,
   dailyDigestKey,
   bookingEventKey,
   chatOrderKey,
   copilotDraftKey,
+  inboundEventKey,
+  assistantReminderKey,
 };

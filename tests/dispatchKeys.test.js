@@ -6,6 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   lowStockAlertKey, dailyDigestKey, bookingEventKey, chatOrderKey, copilotDraftKey,
+  inboundEventKey, assistantReminderKey,
 } = require('../server/services/dispatchKeys');
 
 const product = (id, stock) => ({ product: { _id: id, stock } });
@@ -56,4 +57,17 @@ test('an order keys on the order and the status it moved to', () => {
 test('a copilot draft notifies once', () => {
   assert.equal(copilotDraftKey('d1'), 'copilot_draft:d1');
   assert.notEqual(copilotDraftKey('d1'), copilotDraftKey('d2'));
+});
+
+test('a complaint or a handoff keys on the inbound message, not the conversation', () => {
+  assert.equal(inboundEventKey('urgent_complaint', 'msg-1'), 'urgent_complaint:msg-1');
+  assert.notEqual(inboundEventKey('urgent_complaint', 'msg-1'), inboundEventKey('urgent_complaint', 'msg-2'),
+    'a second complaint in the same conversation is a new event');
+  assert.notEqual(inboundEventKey('urgent_complaint', 'msg-1'), inboundEventKey('human_handoff', 'msg-1'));
+  assert.equal(inboundEventKey('urgent_complaint', null), null, 'no message id means no claim, never a shared key');
+});
+
+test('a reminder notifies once', () => {
+  assert.equal(assistantReminderKey('r1'), 'assistant_reminder:r1');
+  assert.notEqual(assistantReminderKey('r1'), assistantReminderKey('r2'));
 });
