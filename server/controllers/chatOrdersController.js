@@ -1,4 +1,5 @@
 const ChatOrder = require('../models/ChatOrder');
+const { chatOrderKey } = require('../services/dispatchKeys');
 const Bot = require('../models/Bot');
 const Store = require('../models/Store');
 const Order = require('../models/Order');
@@ -369,6 +370,7 @@ async function createOrUpdateFromExtraction({
             userId: bot.userId,
             botId: bot._id,
             event: 'chat_order',
+            eventKey: chatOrderKey(latestOrder._id, latestOrder.status),
             data: {
               orderId: latestOrder._id,
               customerName: latestOrder.customerName || customerName || '',
@@ -440,6 +442,7 @@ async function createOrUpdateFromExtraction({
         userId: bot.userId,
         botId: bot._id,
         event: 'chat_order',
+        eventKey: chatOrderKey(chatOrder._id, chatOrder.status),
         data: {
           orderId: chatOrder._id,
           customerName: customerName || '',

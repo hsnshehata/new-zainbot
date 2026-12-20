@@ -14,6 +14,7 @@
 // - Expires stale pending drafts with immutable AssistantActionAudit records
 
 const crypto = require('crypto');
+const { copilotDraftKey } = require('./dispatchKeys');
 const mongoose = require('mongoose');
 
 const Bot = require('../models/Bot');
@@ -327,6 +328,7 @@ function createCopilotService(deps = {}) {
             userId: bot.userId,
             botId: bot._id,
             event: 'copilot_draft',
+            eventKey: copilotDraftKey(draft._id),
             data: {
               draftId: String(draft._id),
               draftCode: draft.draftCode,

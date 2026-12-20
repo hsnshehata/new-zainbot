@@ -1,5 +1,6 @@
 // server/controllers/bookingsController.js
 const Booking = require('../models/Booking');
+const { bookingEventKey } = require('../services/dispatchKeys');
 const Bot = require('../models/Bot');
 const logger = require('../logger');
 const { dispatchMultiChannelNotification } = require('../services/notificationDispatcher');
@@ -131,6 +132,7 @@ async function createBooking(req, res) {
       userId: req.user.userId,
       botId,
       event: 'booking_created',
+      eventKey: bookingEventKey('booking_created', booking),
       data: booking,
     }).catch((e) => logger.warn('booking_create_notification_failed', { err: e.message }));
 
@@ -207,6 +209,7 @@ async function updateBooking(req, res) {
       userId: req.user.userId,
       botId: booking.botId,
       event: eventType,
+      eventKey: bookingEventKey(eventType, booking),
       data: booking,
     }).catch((e) => logger.warn('booking_update_notification_failed', { err: e.message }));
 
@@ -312,6 +315,7 @@ async function createOrUpdateFromExtraction({
     dispatchMultiChannelNotification({
       botId,
       event: 'booking_cancelled',
+      eventKey: bookingEventKey('booking_cancelled', existingBooking),
       data: existingBooking,
     }).catch((e) => logger.warn('booking_notification_dispatch_failed', { err: describeCaughtError(e) }));
 
@@ -339,6 +343,7 @@ async function createOrUpdateFromExtraction({
     dispatchMultiChannelNotification({
       botId,
       event: isReschedule ? 'booking_rescheduled' : 'booking_created',
+      eventKey: bookingEventKey(isReschedule ? 'booking_rescheduled' : 'booking_created', existingBooking),
       data: existingBooking,
     }).catch((e) => logger.warn('booking_notification_dispatch_failed', { err: describeCaughtError(e) }));
 
@@ -377,6 +382,7 @@ async function createOrUpdateFromExtraction({
   dispatchMultiChannelNotification({
     botId,
     event: 'booking_created',
+    eventKey: bookingEventKey('booking_created', booking),
     data: booking,
   }).catch((e) => logger.warn('booking_notification_dispatch_failed', { err: describeCaughtError(e) }));
 

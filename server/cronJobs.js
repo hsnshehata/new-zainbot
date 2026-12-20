@@ -85,6 +85,7 @@ function withCronHeartbeat(name, fn, didWork = (result) => Boolean(result && (
 const { redactSensitive } = require('./utils/logSanitize');
 const { buildLowStockMessage } = require('./services/lowStockDigest');
 const { dispatchMultiChannelNotification } = require('./services/notificationDispatcher');
+const { lowStockAlertKey, dailyDigestKey } = require('./services/dispatchKeys');
 const { exchangeLongLivedToken, getFacebookAppCredentials, classifyGraphFailure } = require('./services/metaAppCredentials');
 const { decryptChannelToken } = require('./services/channelTokenCrypto');
 
@@ -497,6 +498,7 @@ const runLowStockCheck = async ({ dryRun = false } = {}) => {
         dispatchMultiChannelNotification({
           userId,
           event: 'low_stock',
+          eventKey: lowStockAlertKey(userId, items),
           data: { message: built.dispatchText }
         }).catch((e) => logger.warn('low_stock_dispatch_failed', { err: e.message }));
         for (const { product } of items) {
@@ -610,6 +612,7 @@ async function runBotDailySummary(botId) {
       userId: bot.userId,
       botId: bot._id,
       event: 'daily_digest',
+      eventKey: dailyDigestKey(bot._id),
       data: summaryData
     });
     logger.info('✅ Daily summary dispatched', { botId: bot._id, ordersCount, convsCount, totalRevenue });

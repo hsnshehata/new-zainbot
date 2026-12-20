@@ -1,5 +1,6 @@
 // server/services/notificationDispatcher.js
 const NotificationRecipient = require('../models/NotificationRecipient');
+const { claimEvent, markSent, markFailed } = require('./dispatchClaim');
 const Bot = require('../models/Bot');
 const User = require('../models/User');
 const logger = require('../logger');
@@ -135,9 +136,10 @@ function recipientWantsEvent(recipient, event) {
 /**
  * Dispatch an alert message to all matching WhatsApp and Telegram recipients
  */
-async function dispatchMultiChannelNotification({ userId, botId, event, data = {} }) {
+async function dispatchMultiChannelNotification({ userId, botId, event, data = {}, eventKey = null }) {
   if (!userId && !botId) return { delivered: 0, failed: 0 };
 
+  let claim = null;
   try {
     let effectiveUserId = userId;
     let bot = null;
@@ -148,6 +150,18 @@ async function dispatchMultiChannelNotification({ userId, botId, event, data = {
     }
 
     if (!effectiveUserId) return { delivered: 0, failed: 0 };
+
+    // One event, one dispatch. The claim is written before anything is sent and
+    // released if nothing reached a recipient, so a failure retries instead of
+    // disappearing behind a claim that says the work was done.
+    if (eventKey) {
+      const claimed = await claimEvent({ user: effectiveUserId, eventKey, event });
+      if (!claimed.proceed) {
+        logger.info('dispatch_skipped_already_handled', { event, eventKey, reason: claimed.reason });
+        return { delivered: 0, failed: 0, skipped: claimed.reason };
+      }
+      claim = claimed.claim;
+    }
 
     // Fetch user subscription tier and optional verified WhatsApp phone / Telegram ID
     const user = await User.findById(effectiveUserId).select(
@@ -350,8 +364,22 @@ async function dispatchMultiChannelNotification({ userId, botId, event, data = {
       }
     }
 
+    if (claim) {
+      if (failed > 0 && delivered === 0) {
+        await markFailed(claim, new Error('no recipient accepted the dispatch'));
+        logger.warn('dispatch_released_for_retry', { event, eventKey, failed });
+        return { delivered, failed, retryable: true };
+      }
+      await markSent(claim);
+    }
+
     return { delivered, failed };
   } catch (error) {
+    if (claim) {
+      try { await markFailed(claim, error); } catch (claimErr) {
+        logger.warn('dispatch_claim_release_failed', { event, eventKey, err: claimErr.message });
+      }
+    }
     logger.error('dispatch_multi_channel_notification_error', { err: error.message, stack: error.stack });
     return { delivered: 0, failed: 1, error: error.message };
   }
