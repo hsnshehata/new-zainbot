@@ -166,3 +166,25 @@ test('the next slot still runs after a replayed one', async () => {
   assert.equal(ran, 2, 'a later slot must not be swallowed by the dedupe');
   assert.equal(seen.filter(([level, tag]) => tag === 'cron_heartbeat').length, 2);
 });
+
+// The wrapper's early return is a mechanism; what a merchant experiences is the
+// effect. This test stands a send in for the effect: if the guard is ever removed
+// or refactored, one slot reaches the outbox twice and this fails.
+test('a duplicated slot that has real work to do sends once', async () => {
+  const { withCronHeartbeat } = require('../server/cronJobs');
+  const { restore } = captureLogs();
+  const outbox = [];
+  try {
+    const wrapped = withCronHeartbeat('test_send_once', async () => {
+      outbox.push({ to: 'merchant', event: 'low_stock' });
+      return { sent: 1 };
+    });
+    const base = Math.floor((Date.now() - 3000) / 1000) * 1000;
+    await wrapped(new Date(base + 120));
+    // node-cron's look-back rebuilds the same slot with its milliseconds intact.
+    await wrapped(new Date(base + 620));
+  } finally {
+    restore();
+  }
+  assert.equal(outbox.length, 1, 'one slot must reach a merchant once');
+});
