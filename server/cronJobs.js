@@ -18,17 +18,42 @@ const logger = require('./logger');
 // timer. This line comes from the timer itself, so "fired and did nothing" and
 // "never fired" can never be confused again. It costs one log call and runs no
 // query of its own.
+// node-cron hands the matched slot to the handler. A fire that lands inside its own
+// second carries a lag under a second; a slot the one-second scheduler loop stepped
+// over is replayed on the next pass (recoverMissedExecutions) and carries a lag of a
+// second or more. That lag is the only trace a skipped slot leaves, so it is recorded
+// on every heartbeat and called out on its own line when a fire arrives badly late.
+const LATE_TICK_MS = 5000;
+const RECOVERED_TICK_MS = 1000;
+
+function tickLag(slot, nowMs) {
+  if (!(slot instanceof Date)) return null;
+  const ms = slot.getTime();
+  if (!Number.isFinite(ms)) return null;
+  return Math.max(0, nowMs - ms);
+}
+
 function withCronHeartbeat(name, fn, didWork = (result) => Boolean(result && (
   result.sent || result.expired || result.recovered || result.totalRecovered
   || result.processed || result.count || result.updated
 ))) {
-  return async (...args) => {
+  return async (slot, ...args) => {
     const startedAt = Date.now();
+    const lagMs = tickLag(slot, startedAt);
+    const slotRecovered = lagMs !== null && lagMs >= RECOVERED_TICK_MS;
+    if (lagMs !== null && lagMs > LATE_TICK_MS) {
+      logger.warn('cron_tick_late', {
+        timer: name,
+        lag_ms: lagMs,
+        slot: new Date(slot.getTime()).toISOString(),
+      });
+    }
+    const timing = { lag_ms: lagMs, slot_recovered: slotRecovered };
     try {
       const result = await fn(...args);
       let worked = false;
       try { worked = Boolean(didWork(result)); } catch (err) { worked = false; }
-      logger.info('cron_heartbeat', { timer: name, ok: true, worked, ms: Date.now() - startedAt });
+      logger.info('cron_heartbeat', { timer: name, ok: true, worked, ms: Date.now() - startedAt, ...timing });
       return result;
     } catch (err) {
       logger.error('cron_heartbeat', {
@@ -36,6 +61,7 @@ function withCronHeartbeat(name, fn, didWork = (result) => Boolean(result && (
         ok: false,
         worked: false,
         ms: Date.now() - startedAt,
+        ...timing,
         err: err && err.message,
       });
       throw err;
@@ -142,7 +168,8 @@ const checkAutoStopBots = () => {
       logger.error('❌ Error in auto-stop bot check', { err });
     }
   }), {
-    timezone: 'Africa/Cairo'
+    timezone: 'Africa/Cairo',
+    recoverMissedExecutions: true
   });
 };
 
@@ -253,7 +280,8 @@ const refreshInstagramTokens = () => {
       logger.error('❌ Error in Instagram token refresh check', { err });
     }
   }), {
-    timezone: 'Africa/Cairo'
+    timezone: 'Africa/Cairo',
+    recoverMissedExecutions: true
   });
 };
 
@@ -352,7 +380,8 @@ const refreshFacebookTokens = () => {
       logger.error('❌ Error in Facebook token refresh check', { err });
     }
   }), {
-    timezone: 'Africa/Cairo'
+    timezone: 'Africa/Cairo',
+    recoverMissedExecutions: true
   });
 };
 
@@ -471,7 +500,7 @@ const runLowStockCheck = async ({ dryRun = false } = {}) => {
   }
   return dryRun ? { dryRun: true, merchants: report.length, messages: report.length, report } : { dryRun: false, merchants: report.length };
 };
-const checkLowStock = () => cron.schedule('0 0 * * *', withCronHeartbeat('low_stock', () => runLowStockCheck(), () => false), { timezone: 'Africa/Cairo' });
+const checkLowStock = () => cron.schedule('0 0 * * *', withCronHeartbeat('low_stock', () => runLowStockCheck(), () => false), { timezone: 'Africa/Cairo', recoverMissedExecutions: true });
 
 // تشغيل استعادة المبيعات لبوت معين
 async function runBotSalesRecovery(botId) {
@@ -596,7 +625,8 @@ const recoverAbandonedSalesConversations = () => {
       logger.error('❌ Error in abandoned sales recovery check', { err: err.message });
     }
   }), {
-    timezone: 'Africa/Cairo'
+    timezone: 'Africa/Cairo',
+    recoverMissedExecutions: true
   });
 };
 
@@ -616,7 +646,8 @@ const sendDailyPerformanceSummary = () => {
       logger.error('❌ Error in daily performance summary', { err: err.message });
     }
   }), {
-    timezone: 'Africa/Cairo'
+    timezone: 'Africa/Cairo',
+    recoverMissedExecutions: true
   });
 };
 
@@ -648,7 +679,8 @@ const checkSubscriptionExpiringSoon = () => {
       logger.error('❌ Error in subscription expiry check', { err: err.message });
     }
   }), {
-    timezone: 'Africa/Cairo'
+    timezone: 'Africa/Cairo',
+    recoverMissedExecutions: true
   });
 };
 
@@ -675,7 +707,7 @@ const cleanupOldLogs = () => {
     } catch (err) {
       logger.error('log_cleanup_error', { err: err.message });
     }
-  }), { timezone: 'Africa/Cairo' });
+  }), { timezone: 'Africa/Cairo', recoverMissedExecutions: true });
 };
 
 // إرسال التذكيرات المستحقة (مساعد زين):
@@ -770,7 +802,7 @@ const checkDueReminders = () => {
     } catch (err) {
       logger.error('❌ Error in due reminders check', { err: err.message });
     }
-  }), { timezone: 'Africa/Cairo' });
+  }), { timezone: 'Africa/Cairo', recoverMissedExecutions: true });
 };
 
 // انتهاء صلاحية إجراءات مساعد زين المعلّقة (كل 5 دقائق) وتسجيلها في سجل التدقيق.
@@ -789,7 +821,7 @@ const checkExpiredAssistantActions = () => {
     } catch (err) {
       logger.error('❌ Error expiring stale assistant pending actions', { err: err.message });
     }
-  }), { timezone: 'Africa/Cairo' });
+  }), { timezone: 'Africa/Cairo', recoverMissedExecutions: true });
 };
 
 // انتهاء صلاحية مسودات وضع المساعدة (Copilot) المعلّقة كل 5 دقائق.
@@ -808,10 +840,11 @@ const checkExpiredCopilotDrafts = () => {
     } catch (err) {
       logger.error('❌ Error expiring stale copilot drafts', { err: err.message });
     }
-  }), { timezone: 'Africa/Cairo' });
+  }), { timezone: 'Africa/Cairo', recoverMissedExecutions: true });
 };
 
 module.exports = {
+  withCronHeartbeat,
   checkAutoStopBots,
   refreshInstagramTokens,
   refreshFacebookTokens,
