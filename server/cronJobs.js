@@ -23,6 +23,7 @@ const logger = require('./logger');
 // over is replayed on the next pass (recoverMissedExecutions) and carries a lag of a
 // second or more. That lag is the only trace a skipped slot leaves, so it is recorded
 // on every heartbeat and called out on its own line when a fire arrives badly late.
+const lastSlotSecond = new Map();
 const LATE_TICK_MS = 5000;
 const RECOVERED_TICK_MS = 1000;
 
@@ -39,6 +40,17 @@ function withCronHeartbeat(name, fn, didWork = (result) => Boolean(result && (
 ))) {
   return async (slot, ...args) => {
     const startedAt = Date.now();
+    const slotSecond = slot instanceof Date && Number.isFinite(slot.getTime())
+      ? Math.floor(slot.getTime() / 1000) * 1000
+      : null;
+    if (slotSecond !== null) {
+      // recoverMissedExecutions makes node-cron look back a second, and the look-back
+      // rebuilds the slot with its milliseconds intact while the execution it recorded
+      // has them zeroed - so the same slot matches a second time and the job would run
+      // twice. One slot means one run.
+      if (lastSlotSecond.get(name) === slotSecond) return undefined;
+      lastSlotSecond.set(name, slotSecond);
+    }
     const lagMs = tickLag(slot, startedAt);
     const slotRecovered = lagMs !== null && lagMs >= RECOVERED_TICK_MS;
     if (lagMs !== null && lagMs > LATE_TICK_MS) {
