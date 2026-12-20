@@ -26,7 +26,8 @@ test('booking count is returned and passed to the existing summary event',async(
  orders=[{totalAmount:100},{totalAmount:'25'}];bookings=3;conversations=4;hotLeads=2;
  const data=await runBotDailySummary('synthetic-bot');
  assert.deepEqual(data,{conversationsCount:4,ordersCount:2,revenue:125,currency:'EGP',bookingsCount:3,hotLeadsCount:2});
- assert.deepEqual(calls,[{userId:'synthetic-owner',botId:'synthetic-bot',event:'daily_digest',data}]);
+ const today=new Date().toISOString().slice(0,10);
+ assert.deepEqual(calls,[{userId:'synthetic-owner',botId:'synthetic-bot',event:'daily_digest',eventKey:`daily_digest:synthetic-bot:${today}`,data}]);
  assert.equal(queries.length,4);for(const {query}of queries)assert.equal(query.botId,'synthetic-bot');
  assert.ok(queries.find(x=>x.kind==='bookings').query.createdAt.$gte instanceof Date);
 });
