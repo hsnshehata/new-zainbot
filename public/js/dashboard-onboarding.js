@@ -16,7 +16,19 @@
     return conv.hasTwoSidedReply === true;
   }
 
-  function progress(bot, rules, conversations) {
+  // A customer channel is a live link to where customers already write.
+  // Telegram is the merchant's own alert link, and a web chat page is the
+  // hosted widget, so neither counts here. `channels` carries the live state
+  // the dashboard has (a QR session that never completed is not a channel);
+  // without it the stored bot flags decide.
+  function channelConnected(bot, channels) {
+    const live = channels && typeof channels === 'object' ? channels : null;
+    const stored = (bot && bot.connections) || {};
+    const pick = key => (live && typeof live[key] === 'boolean' ? live[key] : stored[key] === true);
+    return Boolean(pick('whatsapp') || pick('facebook') || pick('instagram'));
+  }
+
+  function progress(bot, rules, conversations, channels) {
     const personalized = Boolean(bot && [bot.description, bot.customInstructions, bot.welcomeMessage]
       .some(value => typeof value === 'string' && value.trim()));
     const trained = Array.isArray(rules) && rules.some(rule =>
@@ -24,7 +36,8 @@
       String(rule?.content?.question || '').trim() && String(rule?.content?.answer || '').trim());
     // Opening/copying the chat URL is not evidence of a working reply.
     const tested = Array.isArray(conversations) && conversations.some(isTwoSidedWebConversation);
-    return { personalized, trained: Boolean(trained), tested };
+    const connected = channelConnected(bot, channels);
+    return { personalized, trained: Boolean(trained), tested, connected };
   }
 
   return { progress };

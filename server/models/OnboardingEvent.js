@@ -1,9 +1,9 @@
 // server/models/OnboardingEvent.js
 // First-conversation funnel events: one record per (user, bot, step).
-// Steps mirror the guided onboarding flow: personalized -> trained -> tested.
+// Steps mirror the guided onboarding flow: personalized -> trained -> tested -> connected.
 const mongoose = require('mongoose');
 
-const ONBOARDING_STEPS = Object.freeze(['personalized', 'trained', 'tested']);
+const ONBOARDING_STEPS = Object.freeze(['personalized', 'trained', 'tested', 'connected']);
 
 const onboardingEventSchema = new mongoose.Schema(
   {

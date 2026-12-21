@@ -236,7 +236,7 @@ test('onboarding probe finds a buried two-sided web conversation with limit=1 an
   assert.equal(res.body.data[0].messages, undefined);
 
   const steps = progress(bot, [faq], res.body.data);
-  assert.deepEqual(steps, { personalized: true, trained: true, tested: true });
+  assert.deepEqual(steps, { personalized: true, trained: true, tested: true, connected: false });
 });
 
 test('onboarding probe returns empty array when no two-sided non-empty web conversation exists', async () => {
@@ -281,7 +281,7 @@ test('onboarding probe returns empty array when no two-sided non-empty web conve
   assert.deepEqual(res.body.data, []);
 
   const steps = progress(bot, [faq], res.body.data);
-  assert.deepEqual(steps, { personalized: true, trained: true, tested: false });
+  assert.deepEqual(steps, { personalized: true, trained: true, tested: false, connected: false });
 });
 
 test('GET /api/conversations/:botId/:userId sorts out-of-order stored messages ascending while keeping newest conversation first', async () => {

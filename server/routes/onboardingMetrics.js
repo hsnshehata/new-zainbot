@@ -109,23 +109,36 @@ onboardingMetricsRouter.get(
       );
       const timeFilter = { createdAt: { $gte: since } };
 
-      const [personalized, trained, tested] = await Promise.all(
+      const stepCounts = await Promise.all(
         ONBOARDING_STEPS.map((step) =>
           OnboardingEvent.countDocuments({ step, ...timeFilter })
         )
       );
+      const counts = {};
+      ONBOARDING_STEPS.forEach((step, index) => {
+        counts[step] = stepCounts[index];
+      });
+
+      // Derived from the step list so a new step can never leave the funnel
+      // silently stale: adjacent-step rates plus the whole-funnel rate.
+      const rateKey = (from, to) => `${from}To${to.charAt(0).toUpperCase()}${to.slice(1)}`;
+      const rates = {};
+      for (let index = 1; index < ONBOARDING_STEPS.length; index += 1) {
+        const from = ONBOARDING_STEPS[index - 1];
+        const to = ONBOARDING_STEPS[index];
+        rates[rateKey(from, to)] = conversionRate(counts[to], counts[from]);
+      }
+      const firstStep = ONBOARDING_STEPS[0];
+      const lastStep = ONBOARDING_STEPS[ONBOARDING_STEPS.length - 1];
+      rates[rateKey(firstStep, lastStep)] = conversionRate(counts[lastStep], counts[firstStep]);
 
       return res.json({
         success: true,
         data: {
           windowDays: FUNNEL_WINDOW_DAYS,
           since,
-          counts: { personalized, trained, tested },
-          rates: {
-            personalizedToTrained: conversionRate(trained, personalized),
-            trainedToTested: conversionRate(tested, trained),
-            personalizedToTested: conversionRate(tested, personalized),
-          },
+          counts,
+          rates,
         },
       });
     } catch (err) {
