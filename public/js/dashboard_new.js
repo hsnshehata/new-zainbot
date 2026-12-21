@@ -834,11 +834,52 @@
     personalize.textContent = snapshot?.status === 'empty' ? t.onboard_create : t.onboard_personalize_action;
     document.getElementById('onboardTrain').disabled = !currentBot;
     document.getElementById('onboardTest').disabled = !currentBot;
-    for (const key of ['personalized', 'trained', 'tested']) {
+    document.getElementById('onboardConnect').disabled = !currentBot;
+    for (const key of ['personalized', 'trained', 'tested', 'connected']) {
       const step = guide.querySelector(`[data-step="${key}"]`);
       const done = snapshot?.status === 'ready' && snapshot.steps[key];
       step.dataset.state = done ? 'done' : 'pending';
       step.querySelector('.onboarding-status').textContent = snapshot?.status === 'ready' ? (done ? t.onboard_done : t.onboard_todo) : '';
+    }
+  }
+
+  // Live channel state for the checklist. Facebook/Instagram completion is the
+  // linked page or account itself; WhatsApp needs the session to say connected.
+  function onboardingChannels(bot, whatsappSession) {
+    const connections = (bot && bot.connections) || {};
+    const live = whatsappSession && whatsappSession.success ? whatsappSession.data : null;
+    return {
+      whatsapp: live && typeof live.status === 'string'
+        ? live.status === 'connected'
+        : connections.whatsapp === true,
+      facebook: connections.facebook === true,
+      instagram: connections.instagram === true
+    };
+  }
+
+  // Funnel telemetry: best effort and silent. It never blocks or breaks the
+  // dashboard, and it carries step names only - nothing about a merchant's
+  // customers. The server upserts on (user, bot, step), so repeats are free.
+  const recordedOnboardingSteps = new Set();
+  function recordOnboardingSteps(botId, steps) {
+    if (!botId || typeof fetch !== 'function') return;
+    let token = null;
+    try { token = getToken(); } catch (_) { token = null; }
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    for (const step of ['personalized', 'trained', 'tested', 'connected']) {
+      if (!steps[step]) continue;
+      const key = `${botId}:${step}`;
+      if (recordedOnboardingSteps.has(key)) continue;
+      recordedOnboardingSteps.add(key);
+      try {
+        fetch('/api/onboarding-events', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ botId, step }),
+          keepalive: true
+        }).catch(() => {});
+      } catch (_) { /* a dashboard must not depend on analytics */ }
     }
   }
 
@@ -850,19 +891,24 @@
     renderOnboarding();
     if (!botId) return;
     try {
-      const [botRes, faqRes] = await Promise.all([
+      const [botRes, faqRes, waRes] = await Promise.all([
         apiFetch(`/api/bots/${encodeURIComponent(botId)}`),
-        loadOnboardingFaqs(botId)
+        loadOnboardingFaqs(botId),
+        // Live WhatsApp state: a stored flag alone can be stale (a QR was
+        // requested and never completed). A failed call falls back to it.
+        apiFetch(`/api/whatsapp/session?botId=${encodeURIComponent(botId)}`).catch(() => null)
       ]);
       if (!botRes?.success) throw new Error('Progress unavailable');
       const rules = faqRes;
+      const channels = onboardingChannels(botRes.data, waRes);
       // The conversation feed is needed only after a saved FAQ exists.
-      const trained = window.ZainBotOnboarding.progress(botRes.data, rules, []).trained;
+      const trained = window.ZainBotOnboarding.progress(botRes.data, rules, [], channels).trained;
       const convRes = trained ? await apiFetch(`/api/messages/conversations?botId=${encodeURIComponent(botId)}&channel=web&hasTwoSided=true&limit=1`) : null;
       if (trained && (!convRes?.success || !Array.isArray(convRes.data))) throw new Error('Conversation progress unavailable');
       if (run !== onboardingRun || String(currentBot?._id) !== String(botId)) return;
-      const steps = window.ZainBotOnboarding.progress(botRes.data, rules, convRes?.data || []);
+      const steps = window.ZainBotOnboarding.progress(botRes.data, rules, convRes?.data || [], channels);
       onboardingSnapshot = { status: 'ready', steps, botId };
+      recordOnboardingSteps(botId, steps);
       // Once completed, keep the guide available as a compact summary on return visits.
       if (Object.values(steps).every(Boolean) && guide.dataset.completedBot !== String(botId)) {
         guide.open = false;
@@ -877,6 +923,9 @@
     }
   }
 
+  document.getElementById('onboardConnect')?.addEventListener('click', () => {
+    switchTab('page-channels', { focusHeading: true });
+  });
   document.getElementById('onboardPersonalize')?.addEventListener('click', () => {
     const bot = currentBot;
     switchTab('page-agents', { focusHeading: true });

@@ -236,7 +236,8 @@
     .onboarding-guide:not([open]) summary::after { transform: rotate(90deg); }
     .onboarding-guide summary h2 { font-size: 20px; margin: 0 0 4px; }
     .onboarding-guide summary p { color: var(--text-muted); font-size: 13px; margin: 0; }
-    .onboarding-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 20px; }
+    .onboarding-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 20px; }
+    @media (max-width: 1100px) { .onboarding-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     .onboarding-step { min-width: 0; padding: 16px; border: 1px solid var(--glass-border); border-radius: 12px; background: rgba(255,255,255,.025); }
     .onboarding-step[data-state="done"] { border-color: rgba(16,185,129,.6); }
     .onboarding-step h3 { font-size: 15px; margin: 10px 0 6px; overflow-wrap: anywhere; }
@@ -1104,6 +1105,7 @@
               <article class="onboarding-step" data-step="personalized"><span class="onboarding-status"></span><h3 data-i18n="onboard_personalize_title">1. Personalize your agent</h3><p data-i18n="onboard_personalize_desc">Give your agent a welcome message, description or instructions for your business.</p><button type="button" class="btn btn-secondary btn-sm" id="onboardPersonalize" data-i18n="onboard_personalize_action">Edit agent</button></article>
               <article class="onboarding-step" data-step="trained"><span class="onboarding-status"></span><h3 data-i18n="onboard_train_title">2. Add a real answer</h3><p data-i18n="onboard_train_desc">Save a question and answer your customers actually ask.</p><button type="button" class="btn btn-secondary btn-sm" id="onboardTrain" data-i18n="onboard_train_action">Add FAQ</button></article>
               <article class="onboarding-step" data-step="tested"><span class="onboarding-status"></span><h3 data-i18n="onboard_test_title">3. Try the live chat</h3><p data-i18n="onboard_test_desc">Send a question through your agent’s web chat and check its reply. Opening the page alone does not complete this step.</p><button type="button" class="btn btn-primary btn-sm" id="onboardTest" data-i18n="onboard_test_action">Open live chat</button></article>
+              <article class="onboarding-step" data-step="connected"><span class="onboarding-status"></span><h3 data-i18n="onboard_connect_title">4. Connect a channel</h3><p data-i18n="onboard_connect_desc">Link WhatsApp, Messenger or Instagram so your customers reach the agent where they already write to you.</p><button type="button" class="btn btn-secondary btn-sm" id="onboardConnect" data-i18n="onboard_connect_action">Open connections</button></article>
             </div>
             <p id="onboardingFeedback" class="onboarding-feedback" role="status" hidden></p>
           </details>
@@ -3740,7 +3742,7 @@
 
   <script src="js/utils.js?v=20261005-f08"></script>
   <!-- Loading script for i18n translations & UI logic -->
-  <script src="js/dashboard-onboarding.js?v=20260928-journey"></script>
+  <script src="js/dashboard-onboarding.js?v=20261221-connect-step"></script>
   <script src="js/ui-accessibility.js?v=1"></script>
   <script src="js/dashboard-request.js?v=20261219-search"></script>
   <script src="js/dashboard-feedback.js?v=20261005-d03"></script>
@@ -3748,9 +3750,9 @@
   <!-- Point 22: the store suite is its own chunk, loaded on first use of the
        Store tab by js/dashboard-lazy.js. -->
   <script src="js/dashboard-lazy.js?v=20261219-lazy"></script>
-  <script src="js/dashboard-translations.js?v=20261219-inbox-pages"></script>
+  <script src="js/dashboard-translations.js?v=20261221-connect-step"></script>
   <script src="js/inbox-window.js?v=20261219-window-off"></script>
-  <script src="js/dashboard_new.js?v=20261219-window-off"></script>
+  <script src="js/dashboard_new.js?v=20261221-connect-step"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

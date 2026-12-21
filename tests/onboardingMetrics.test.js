@@ -129,11 +129,12 @@ function tokenFor(id) {
 }
 
 test('model exposes the funnel steps with a unique user+bot+step key and timestamps', () => {
-  assert.deepEqual([...ONBOARDING_STEPS], ['personalized', 'trained', 'tested']);
+  assert.deepEqual([...ONBOARDING_STEPS], ['personalized', 'trained', 'tested', 'connected']);
   assert.deepEqual(OnboardingEvent.schema.path('step').enumValues, [
     'personalized',
     'trained',
     'tested',
+    'connected',
   ]);
   assert.ok(OnboardingEvent.schema.options.timestamps);
 
@@ -188,6 +189,17 @@ test('POST records a step once; a repeat returns the same row', async () => {
   assert.equal(store.size, 1);
 });
 
+test('POST accepts the connected step, so the channel step is measurable', async () => {
+  const response = await request(app)
+    .post('/api/onboarding-events')
+    .set('Authorization', `Bearer ${tokenFor(USER_A)}`)
+    .send({ botId: BOT_A, step: 'connected' });
+
+  assert.equal(response.status, 201);
+  assert.equal(response.body.data.step, 'connected');
+  assert.equal(store.size, 1);
+});
+
 test('a user cannot record steps on a bot they do not own; owners stay isolated', async () => {
   const foreign = await request(app)
     .post('/api/onboarding-events')
@@ -234,11 +246,13 @@ test('funnel counts only the last 30 days and reports conversion rates', async (
     personalized: 0,
     trained: 0,
     tested: 0,
+    connected: 0,
   });
   assert.deepEqual(empty.body.data.rates, {
     personalizedToTrained: null,
     trainedToTested: null,
-    personalizedToTested: null,
+    testedToConnected: null,
+    personalizedToConnected: null,
   });
 
   const now = Date.now();
@@ -276,11 +290,13 @@ test('funnel counts only the last 30 days and reports conversion rates', async (
     personalized: 3,
     trained: 2,
     tested: 1,
+    connected: 0,
   });
   assert.deepEqual(response.body.data.rates, {
     personalizedToTrained: 0.6667,
     trainedToTested: 0.5,
-    personalizedToTested: 0.3333,
+    testedToConnected: 0,
+    personalizedToConnected: 0,
   });
   const since = new Date(response.body.data.since).getTime();
   assert.ok(Math.abs(since - (now - 30 * dayMs)) < 60_000);
