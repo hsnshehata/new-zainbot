@@ -1247,32 +1247,45 @@ async function extractBookingIntent({ bot, channel, userMessageContent, conversa
   }
 }
 
+// Arabic is written with and without hamza in the same word, and customers write both:
+// "اشتري" and "أشتري" are the same verb. Normalise the text and the patterns the same way,
+// so a pattern written one way still finds the other.
+function normalizeArabicText(value) {
+  return String(value == null ? '' : value)
+    .replace(/[\u0623\u0625\u0622\u0671]/g, '\u0627')
+    .replace(/\u0649/g, '\u064A')
+    .replace(/\u0629/g, '\u0647')
+    .replace(/[\u064B-\u0652\u0640]/g, '');
+}
+
+const DEFAULT_CONVERSATION_CATEGORY = { category: 'استفسار عام 💬', color: '#10b981' };
+
+const CONVERSATION_CATEGORY_RULES = [
+  { category: 'طلب حجز 📅', color: '#06b6d4', patterns: ['حجز', 'موعد', 'ميعاد', 'جلسة', 'استشارة', 'معاينة', 'book', 'appointment'] },
+  { category: 'مهتم بشدة 🔥', color: '#f59e0b', patterns: ['شراء', 'اشتري', 'عايز اطلب', 'أطلب', 'طلب جديد', 'عايز اشتري', 'order', 'buy'] },
+  { category: 'طلب أسعار 💰', color: '#3b82f6', patterns: ['سعر', 'اسعار', 'أسعار', 'بكام', 'تكلفة', 'price', 'cost', 'how much'] },
+  { category: 'شكوى عاجلة ⚠️', color: '#ef4444', patterns: ['مشكلة', 'شكوى', 'زعلان', 'تاخر', 'تأخر', 'نصب', 'سيء', 'سيء جدا', 'مدير', 'complaint', 'bad'] },
+  { category: 'طلب إلغاء 🔄', color: '#ec4899', patterns: ['استرجاع', 'الغاء', 'إلغاء', 'refund', 'cancel'] },
+].map((rule) => ({
+  category: rule.category,
+  color: rule.color,
+  patterns: rule.patterns.map((pattern) => normalizeArabicText(pattern).toLowerCase()),
+}));
+
+// The first matching rule wins, in this order: booking, buy intent, price, complaint, cancel.
+function classifyConversationMessage(userMessageContent) {
+  const text = normalizeArabicText(userMessageContent).toLowerCase();
+  if (!text.trim()) return { ...DEFAULT_CONVERSATION_CATEGORY };
+  const rule = CONVERSATION_CATEGORY_RULES.find((candidate) => candidate.patterns.some((pattern) => pattern && text.includes(pattern)));
+  return rule ? { category: rule.category, color: rule.color } : { ...DEFAULT_CONVERSATION_CATEGORY };
+}
+
 async function autoClassifyConversation({ bot, conversation, userMessageContent, messageId = null }) {
   try {
     if (!userMessageContent || typeof userMessageContent !== 'string') return;
     if (bot?.agentTools?.messageClassificationTool?.enabled === false) return;
 
-    let category = 'استفسار عام 💬';
-    let color = '#10b981';
-
-    const text = userMessageContent.toLowerCase();
-
-    if (/(حجز|موعد|ميعاد|جلسة|استشارة|معاينة|book|appointment)/i.test(text)) {
-      category = 'طلب حجز 📅';
-      color = '#06b6d4';
-    } else if (/(شراء|اشترى|اشتري|عايز اطلب|أطلب|طلب جديد|عايز اشتري|order|buy)/i.test(text)) {
-      category = 'مهتم بشدة 🔥';
-      color = '#f59e0b';
-    } else if (/(سعر|اسعار|أسعار|بكام|تكلفة|price|cost|how much)/i.test(text)) {
-      category = 'طلب أسعار 💰';
-      color = '#3b82f6';
-    } else if (/(مشكلة|شكوى|زعلان|تاخر|تأخر|نصب|سيء|سيء جدا|مدير|complaint|bad)/i.test(text)) {
-      category = 'شكوى عاجلة ⚠️';
-      color = '#ef4444';
-    } else if (/(استرجاع|الغاء|إلغاء|refund|cancel)/i.test(text)) {
-      category = 'طلب إلغاء 🔄';
-      color = '#ec4899';
-    }
+    const { category, color } = classifyConversationMessage(userMessageContent);
 
     conversation.category = category;
     if (!Array.isArray(conversation.labels)) conversation.labels = [];
@@ -2031,6 +2044,8 @@ module.exports = {
   customerTruthSentence,
   confirmedOrderTruthSentence,
   autoClassifyConversation,
+  classifyConversationMessage,
+  normalizeArabicText,
   normalizeDigits,
   isValidPhone,
   extractPhoneFromText,
