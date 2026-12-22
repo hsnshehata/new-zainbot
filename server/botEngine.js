@@ -28,6 +28,7 @@ const { upsertChatCustomerProfile } = require('./controllers/chatCustomersContro
 const bookingsController = require('./controllers/bookingsController');
 const logger = require('./logger');
 const { getAiCompletion } = require('./services/aiFailover');
+const { GENERATION_FAILURE_REPLY, MISSING_FIELDS_FAILURE_REPLY } = require('./services/generationFailure');
 const platformSettingsService = require('./services/platformSettingsService');
 const { getPlatformDefaultOpenAiModel } = platformSettingsService;
 const copilotService = require('./services/copilotService');
@@ -1366,7 +1367,7 @@ async function processMessage(botId, userId, message, isImage = false, isVoice =
 
     if (!botId || !finalUserId || (!message && !isImage && !isVoice && !mediaUrl)) {
       logger.error('❌ Missing required fields', { botId, userId: finalUserId, hasMessage: !!message, hasMediaUrl: !!mediaUrl });
-      return 'عذرًا، حدث خطأ في معالجة الطلب. حاول مرة أخرى.';
+      return MISSING_FIELDS_FAILURE_REPLY;
     }
 
     let conversation = await Conversation.findOne({ botId, userId: finalUserId, channel: finalChannel });
@@ -1892,7 +1893,7 @@ async function processMessage(botId, userId, message, isImage = false, isVoice =
           // Quota is reserved before generation (checkPlanLimitsAndIncrement above);
           // refund the reservation once when the billable completion itself fails.
           if (bot && !isAssistantBotId) await settleMessageQuota({ userId: bot.userId });
-          return isCopilotMode ? null : 'عذرًا، حدث خطأ أثناء معالجة طلبك. حاول مرة أخرى.';
+          return isCopilotMode ? null : GENERATION_FAILURE_REPLY;
         }
       }
 
@@ -1950,7 +1951,7 @@ async function processMessage(botId, userId, message, isImage = false, isVoice =
     return reply;
   } catch (err) {
     logger.error('process_message_error', { err: describeInternalError(err) });
-    return isCopilotMode ? null : 'عذرًا، حدث خطأ أثناء معالجة طلبك. حاول مرة أخرى.';
+    return isCopilotMode ? null : GENERATION_FAILURE_REPLY;
   }
 }
 
