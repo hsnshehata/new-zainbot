@@ -330,6 +330,11 @@ const handleMessage = async (req, res) => {
 
             logger.info('fb_comment_received', { postId, commenterId: prefixedCommenterId });
 
+            // WIP: the duplicate guard this branch is about. A read of conversation.messages
+            // before the AI call is not enough on its own (two concurrent deliveries both
+            // read before either saves), and a stored assistant message is not proof the
+            // public reply was published. See tests/commentDuplicateGuardPending.test.js.
+
             let conversation = await Conversation.findOne({
               botId: bot._id,
               channel: 'facebook',
@@ -348,6 +353,13 @@ const handleMessage = async (req, res) => {
             } else if (!conversation.username || conversation.username === "مستخدم فيسبوك") {
               conversation.username = username;
               await conversation.save();
+            }
+
+            const alreadyAnswered = Array.isArray(conversation.messages)
+              && conversation.messages.some((m) => m && m.messageId === `response_comment_${commentId}`);
+            if (alreadyAnswered) {
+              logger.info('fb_comment_already_answered', { commentId });
+              continue;
             }
 
             // A comment inside a group cannot be answered with the page token; attempting
