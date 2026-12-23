@@ -7,6 +7,7 @@ const logger = require('../logger');
 const { buildReactionReply, persistSentReply } = require('../utils/reactionReply');
 const { describeGraphFailure, describeCaughtError } = require('../services/metaSendErrors');
 const { isGroupComment, isPermissionRefusal, recordUnreplyableComment } = require('../services/fbCommentGuard');
+const { isGenerationFailureReply } = require('../services/generationFailure');
 const { classifyWebhookEntry } = require('../services/webhookEventClassifier');
 const { applyHumanHandoffMute } = require('../services/humanHandoff');
 
@@ -439,6 +440,22 @@ const handleMessage = async (req, res) => {
             const responseText = await processMessage(bot._id, prefixedCommenterId, message, false, false, `comment_${commentId}`, 'facebook');
             if (responseText === null) {
               logger.info('fb_comment_muted', { userId: prefixedCommenterId });
+              continue;
+            }
+            // A failed generation is not an answer: publishing it puts "حدث خطأ" under the
+            // merchant's post and, because the failure returns before the assistant message
+            // is saved, leaves no trace in the transcript. Keep the comment for the merchant
+            // and send nothing public.
+            if (isGenerationFailureReply(responseText)) {
+              logger.warn('fb_comment_generation_failed_not_posted', { commentId });
+              await recordUnreplyableComment({
+                bot,
+                conversation,
+                content: message,
+                messageId: `comment_${commentId}`,
+                commentId,
+                reason: 'generation_failed',
+              });
               continue;
             }
             await replyToCommentSafely({ bot, conversation, commentId, responseText, message });

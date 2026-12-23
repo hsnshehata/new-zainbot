@@ -61,9 +61,16 @@ const REASON_TEXT = {
   group_comment: 'في ناس بتعلّق على البوت في جروبات فيسبوك، والبوت مش قادر يرد هناك لأن الرد متاح على تعليقات بوستات صفحتك بس',
   permission_denied: 'فيسبوك رفض رد البوت على تعليقات، والبوت مش قادر يرد هناك لأن الرد متاح على تعليقات بوستات صفحتك بس',
   no_text: 'وصل تعليق من غير نص (صورة أو ملصق لوحده)، فمفيش رد اتبعت',
+  generation_failed: 'حصلت مشكلة في تجهيز رد البوت على تعليقات، فمفيش رد اتبعت عليها',
 };
 
 function noticeTitle(botName, reason) {
+  // A failed generation is a different problem from an unreplyable comment: the comment
+  // itself is answerable, the bot just could not produce an answer. It gets its own
+  // title so the 24h dedupe below does not swallow it behind a group/no-text notice.
+  if (reason === 'generation_failed') {
+    return `البوت ${botName || ''} مش قادر يجهّز ردود على تعليقات`.replace(/\s+/g, ' ').trim();
+  }
   const kind = reason === 'group_comment'
     ? 'تعليقات جروبات'
     : reason === 'no_text'
