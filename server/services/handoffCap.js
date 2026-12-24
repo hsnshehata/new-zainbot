@@ -145,10 +145,28 @@ async function recordHandoff({ bot, conversation, replyText, now = new Date() } 
   }
 }
 
+// Channels that do not already hold the conversation document (WhatsApp loads
+// the bot only) count through this: the reply is checked first, so a thread that
+// is not a handoff never costs a database read.
+async function recordHandoffForUser({ bot, channel, userId, replyText, now = new Date() } = {}) {
+  try {
+    if (!bot || !channel || !userId) return { counted: false, capped: false };
+    if (!detectHandoff(replyText, bot)) return { counted: false, capped: false };
+    const Conversation = require('../models/Conversation');
+    const conversation = await Conversation.findOne({ botId: bot._id, channel, userId });
+    if (!conversation) return { counted: false, capped: false };
+    return await recordHandoff({ bot, conversation, replyText, now });
+  } catch (err) {
+    logger.warn('handoff_cap_lookup_failed', { err: err && err.message });
+    return { counted: false, capped: false };
+  }
+}
+
 module.exports = {
   DEFAULT_MAX_HANDOFFS,
   detectHandoff,
   maxHandoffsPerConversation,
   capNoticeText,
   recordHandoff,
+  recordHandoffForUser,
 };

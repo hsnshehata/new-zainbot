@@ -6,6 +6,18 @@ const { processMessage } = require('../botEngine');
 const logger = require('../logger');
 const { buildReactionReply, persistSentReply } = require('../utils/reactionReply');
 const { describeGraphFailure, describeCaughtError } = require('../services/metaSendErrors');
+const { recordHandoff } = require('../services/handoffCap');
+
+// Counts a handoff to support in the reply the bot just sent. Wrapped so a
+// counting failure can never undo a reply that already went out.
+async function noteBotReplyHandoff(bot, conversation, replyText) {
+  try {
+    return await recordHandoff({ bot, conversation, replyText });
+  } catch (err) {
+    logger.warn('handoff_cap_hook_failed', { botId: bot && String(bot._id), err: err && err.message });
+    return { counted: false, capped: false };
+  }
+}
 
 // دالة لجلب اسم المستخدم من إنستجرام
 const getInstagramUsername = async (userId, accessToken) => {
@@ -283,6 +295,7 @@ const handleMessage = async (req, res) => {
               continue;
             }
             await sendMessage(senderId, responseText, decryptChannelToken(bot.instagramApiKey));
+            await noteBotReplyHandoff(bot, conversation, responseText);
             continue;
           } else if (event.message_edit && !bot.instagramMessageEditsEnabled) {
             logger.warn('ig_message_edit_disabled', { botId: bot._id });
@@ -335,6 +348,7 @@ const handleMessage = async (req, res) => {
 
             logger.info('ig_send_message_attempt', { senderId });
             await sendMessage(senderId, reply, decryptChannelToken(bot.instagramApiKey));
+            await noteBotReplyHandoff(bot, conversation, reply);
           } else {
             logger.warn('ig_unhandled_event', { userId: prefixedSenderId });
           }

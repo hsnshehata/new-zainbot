@@ -4,6 +4,7 @@ const WhatsAppSession = require("../models/WhatsAppSession");
 const mongoose = require("mongoose");
 const { describeCaughtError } = require("../services/metaSendErrors");
 const { recordBlockedSenderHit } = require("../config/blockedSenders");
+const { recordHandoffForUser } = require("../services/handoffCap");
 // Module scope: the outer catch below also logs, and a block-scoped logger made that catch throw a ReferenceError.
 const logger = require("../logger");
 
@@ -170,6 +171,10 @@ const processWebhook = async (req, res) => {
           });
         } else {
           logger.info('whatsapp_reply_sent', { botId: bot._id, replyLength: typeof reply === 'string' ? reply.length : 0 });
+          // Count a handoff to support in the reply that just went out. The
+          // conversation is only read when the reply carries the support
+          // contact, and a counting failure never touches the reply.
+          await recordHandoffForUser({ bot, channel: 'whatsapp', userId, replyText: reply });
         }
       }
       res.sendStatus(200);

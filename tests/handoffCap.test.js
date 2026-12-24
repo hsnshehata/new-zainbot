@@ -219,3 +219,90 @@ test('a lower cap fires sooner and a higher cap waits', async () => {
   const third = await recordHandoff({ bot: relaxed, conversation: relaxedConv, replyText: 'support@morph-tv.com' });
   assert.equal(third.capped, true);
 });
+
+// ---- other channels ----
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { recordHandoffForUser } = require('../server/services/handoffCap');
+
+test('whatsapp counts through the conversation it finds for the channel', async () => {
+  const bot = await makeBot({ supportContactEmail: 'support@morph-tv.com' });
+  const wa = await Conversation.create({
+    botId: bot._id,
+    channel: 'whatsapp',
+    userId: '201234567890',
+    messages: [],
+  });
+  // a same-id thread on another channel must not be touched
+  const fb = await Conversation.create({
+    botId: bot._id,
+    channel: 'facebook',
+    userId: '201234567890',
+    messages: [],
+  });
+
+  const result = await recordHandoffForUser({
+    bot,
+    channel: 'whatsapp',
+    userId: '201234567890',
+    replyText: 'كلمنا على support@morph-tv.com',
+  });
+
+  assert.equal(result.counted, true);
+  const waStored = await Conversation.findById(wa._id);
+  const fbStored = await Conversation.findById(fb._id);
+  assert.equal(waStored.handoffCount, 1);
+  assert.equal(fbStored.handoffCount, 0);
+});
+
+test('instagram parks the thread at the cap through the same path', async () => {
+  const bot = await makeBot({ supportContactEmail: 'support@morph-tv.com' });
+  const ig = await Conversation.create({
+    botId: bot._id,
+    channel: 'instagram',
+    userId: 'instagram_17841400000000000',
+    messages: [],
+  });
+
+  await recordHandoffForUser({ bot, channel: 'instagram', userId: 'instagram_17841400000000000', replyText: 'support@morph-tv.com' });
+  const second = await recordHandoffForUser({ bot, channel: 'instagram', userId: 'instagram_17841400000000000', replyText: 'support@morph-tv.com' });
+
+  assert.equal(second.capped, true);
+  const stored = await Conversation.findById(ig._id);
+  assert.equal(stored.isHumanHandling, true);
+  assert.equal(stored.handoffCount, 2);
+});
+
+test('a reply that is not a handoff costs no conversation read and counts nothing', async () => {
+  const bot = await makeBot({ supportContactEmail: 'support@morph-tv.com' });
+  await Conversation.create({ botId: bot._id, channel: 'whatsapp', userId: '201234567890', messages: [] });
+
+  const result = await recordHandoffForUser({
+    bot,
+    channel: 'whatsapp',
+    userId: '201234567890',
+    replyText: 'الجهاز بيشتغل على أندرويد 9 وأحدث',
+  });
+  assert.equal(result.counted, false);
+  const stored = await Conversation.findOne({ channel: 'whatsapp', userId: '201234567890' });
+  assert.equal(stored.handoffCount, 0);
+});
+
+test('each reply path calls the hook after the send', () => {
+  const root = path.join(__dirname, '..', 'server', 'controllers');
+  const fb = fs.readFileSync(path.join(root, 'facebookController.js'), 'utf8');
+  const ig = fs.readFileSync(path.join(root, 'instagramController.js'), 'utf8');
+  const wa = fs.readFileSync(path.join(root, 'whatsappController.js'), 'utf8');
+
+  // Facebook: the customer reply path and the edit path.
+  assert.equal((fb.match(/await noteBotReplyHandoff\(/g) || []).length, 2);
+  // Instagram: the customer reply path and the edit path.
+  assert.equal((ig.match(/await noteBotReplyHandoff\(/g) || []).length, 2);
+  // WhatsApp has no conversation document in scope; it counts by lookup, and
+  // only on a send that actually succeeded.
+  assert.match(wa, /await recordHandoffForUser\(\{ bot, channel: 'whatsapp', userId, replyText: reply \}\)/);
+  const waSendFailed = wa.indexOf('whatsapp_reply_send_failed');
+  const waHook = wa.indexOf("recordHandoffForUser({ bot, channel: 'whatsapp'");
+  assert.ok(waSendFailed !== -1 && waHook > waSendFailed, 'whatsapp must count only after a successful send');
+});
