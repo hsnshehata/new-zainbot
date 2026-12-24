@@ -27,6 +27,11 @@ const conversationSchema = new mongoose.Schema({
   mutedUntil: { type: Date },
   mutedBy: { type: String },
   isHumanHandling: { type: Boolean, default: false },
+  // Handoffs to support counted in this thread, and when the cap parked it.
+  // handoffCappedAt is the "parked by the cap" marker: the pause then lasts
+  // until a human clears isHumanHandling, not until a timer runs out.
+  handoffCount: { type: Number, default: 0 },
+  handoffCappedAt: { type: Date, default: null },
   followUpSentAt: { type: Date },
   category: { type: String, trim: true, default: '' },
   labels: [{

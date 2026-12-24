@@ -1,0 +1,221 @@
+'use strict';
+
+// The handoff cap is the only thing that stops a bot from handing the same
+// customer to support forever. These tests pin the narrow detector (merchant's
+// own configured contact, or a support email/link when nothing is configured),
+// the count, the park at the cap, and that a parked thread never counts again.
+
+process.env.MONGOMS_VERSION = process.env.MONGOMS_VERSION || '7.0.24';
+process.env.NODE_ENV = 'test';
+process.env.CREDENTIAL_ENCRYPTION_KEY = process.env.CREDENTIAL_ENCRYPTION_KEY || 'hex:' + 'b'.repeat(64);
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const mongoose = require('mongoose');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+
+const Bot = require('../server/models/Bot');
+const User = require('../server/models/User');
+const Conversation = require('../server/models/Conversation');
+const Notification = require('../server/models/Notification');
+const {
+  DEFAULT_MAX_HANDOFFS,
+  detectHandoff,
+  maxHandoffsPerConversation,
+  recordHandoff,
+} = require('../server/services/handoffCap');
+
+let mongod;
+let owner;
+
+test.before(async () => {
+  mongod = await MongoMemoryServer.create();
+  await mongoose.connect(mongod.getUri('zainbot-handoff-cap'));
+  owner = await User.create({
+    username: 'cap_owner',
+    email: 'cap_owner@example.com',
+    role: 'user',
+    status: 'active',
+    subscriptionTier: 'growth_1k',
+  });
+});
+
+test.after(async () => {
+  await mongoose.disconnect();
+  await mongod.stop();
+});
+
+test.beforeEach(async () => {
+  await Promise.all([Bot.deleteMany({}), Conversation.deleteMany({}), Notification.deleteMany({})]);
+});
+
+async function makeBot(overrides = {}) {
+  return Bot.create({
+    name: 'Morph TV',
+    userId: owner._id,
+    facebookPageId: '111222333',
+    ...overrides,
+  });
+}
+
+async function makeConversation(bot) {
+  return Conversation.create({
+    botId: bot._id,
+    channel: 'facebook',
+    userId: 'facebook_7451234567890123',
+    username: 'عميل فيسبوك',
+    messages: [],
+  });
+}
+
+test('a reply carrying the merchant configured support email counts', () => {
+  const hit = detectHandoff('لو محتاج مساعدة اكتب لنا على support@morph-tv.com', {
+    supportContactEmail: 'support@morph-tv.com',
+  });
+  assert.equal(hit.via, 'configured_email');
+  assert.equal(hit.matched, 'support@morph-tv.com');
+});
+
+test('a reply with a different address than the configured one does not count', () => {
+  const hit = detectHandoff('راسلنا على help@example.com', { supportContactEmail: 'support@morph-tv.com' });
+  assert.equal(hit, null);
+});
+
+test('the bare words support or الدعم do not count', () => {
+  assert.equal(detectHandoff('كلم الدعم الفني وهيحلوا المشكلة', {}), null);
+  assert.equal(detectHandoff('please contact our support team', {}), null);
+});
+
+test('a configured support phone counts when it appears in the reply', () => {
+  const hit = detectHandoff('اتصل على 0100 123 4567 في أي وقت', { supportContactPhone: '01001234567' });
+  assert.equal(hit.via, 'configured_phone');
+});
+
+test('a configured support link counts when it appears in the reply', () => {
+  const hit = detectHandoff('التفاصيل هنا https://morph-tv.com/support', { supportContactUrl: 'https://morph-tv.com/support' });
+  assert.equal(hit.via, 'configured_link');
+});
+
+test('with nothing configured a support email in the reply still counts', () => {
+  const hit = detectHandoff('ابعتلنا على support@morph-tv.com', {});
+  assert.equal(hit.via, 'support_email');
+});
+
+test('with nothing configured a support link in the reply still counts', () => {
+  const hit = detectHandoff('شوف https://morph-tv.com/support/install', {});
+  assert.equal(hit.via, 'support_link');
+});
+
+test('a plain link that is not support is not a handoff', () => {
+  assert.equal(detectHandoff('شوف https://morph-tv.com/games/', {}), null);
+});
+
+test('a bot with a configured contact does not fall back to another support address', () => {
+  const hit = detectHandoff('ابعت لـ support@other.com', { supportContactEmail: 'support@morph-tv.com' });
+  assert.equal(hit, null);
+});
+
+test('a bot with no setting reads the default of 2', async () => {
+  const bot = await makeBot();
+  assert.equal(bot.maxHandoffsPerConversation, DEFAULT_MAX_HANDOFFS);
+  assert.equal(maxHandoffsPerConversation(bot), 2);
+  assert.equal(maxHandoffsPerConversation({}), 2);
+  assert.equal(maxHandoffsPerConversation({ maxHandoffsPerConversation: 0 }), 2);
+});
+
+test('a conversation starts with no handoffs counted', async () => {
+  const bot = await makeBot({ supportContactEmail: 'support@morph-tv.com' });
+  const conversation = await makeConversation(bot);
+  assert.equal(conversation.handoffCount, 0);
+  assert.equal(conversation.handoffCappedAt, null);
+  assert.equal(conversation.isHumanHandling, false);
+});
+
+test('below the cap the bot keeps replying', async () => {
+  const bot = await makeBot({ supportContactEmail: 'support@morph-tv.com' });
+  const conversation = await makeConversation(bot);
+
+  const first = await recordHandoff({ bot, conversation, replyText: 'كلمنا على support@morph-tv.com' });
+  assert.equal(first.counted, true);
+  assert.equal(first.capped, false);
+  assert.equal(conversation.handoffCount, 1);
+  assert.equal(conversation.isHumanHandling, false);
+});
+
+test('reaching the cap parks the thread and clears only for a human', async () => {
+  const bot = await makeBot({ supportContactEmail: 'support@morph-tv.com' });
+  const conversation = await makeConversation(bot);
+
+  await recordHandoff({ bot, conversation, replyText: 'كلمنا على support@morph-tv.com' });
+  const second = await recordHandoff({ bot, conversation, replyText: 'برضه كلمنا على support@morph-tv.com' });
+
+  assert.equal(second.counted, true);
+  assert.equal(second.capped, true);
+  assert.equal(conversation.handoffCount, 2);
+  assert.equal(conversation.isHumanHandling, true);
+  assert.ok(conversation.handoffCappedAt instanceof Date);
+
+  const stored = await Conversation.findById(conversation._id);
+  assert.equal(stored.isHumanHandling, true);
+  assert.equal(stored.handoffCount, 2);
+  assert.ok(!stored.mutedUntil, 'the pause must not ride on a mute timer');
+});
+
+test('a parked thread never counts again', async () => {
+  const bot = await makeBot({ supportContactEmail: 'support@morph-tv.com' });
+  const conversation = await makeConversation(bot);
+
+  await recordHandoff({ bot, conversation, replyText: 'support@morph-tv.com' });
+  await recordHandoff({ bot, conversation, replyText: 'support@morph-tv.com' });
+  const third = await recordHandoff({ bot, conversation, replyText: 'support@morph-tv.com' });
+
+  assert.equal(third.counted, false);
+  assert.equal(third.alreadyCapped, true);
+  const stored = await Conversation.findById(conversation._id);
+  assert.equal(stored.handoffCount, 2);
+});
+
+test('a reply that is not a handoff does not touch the counter', async () => {
+  const bot = await makeBot({ supportContactEmail: 'support@morph-tv.com' });
+  const conversation = await makeConversation(bot);
+
+  const result = await recordHandoff({ bot, conversation, replyText: 'الجهاز بيشتغل على أندرويد 9 وأحدث' });
+  assert.equal(result.counted, false);
+  const stored = await Conversation.findById(conversation._id);
+  assert.equal(stored.handoffCount, 0);
+  assert.equal(stored.isHumanHandling, false);
+});
+
+test('the merchant gets one notice when the cap fires, carrying the count', async () => {
+  const bot = await makeBot({ supportContactEmail: 'support@morph-tv.com' });
+  const conversation = await makeConversation(bot);
+
+  await recordHandoff({ bot, conversation, replyText: 'support@morph-tv.com' });
+  await recordHandoff({ bot, conversation, replyText: 'support@morph-tv.com' });
+
+  let notice = null;
+  for (let i = 0; i < 20 && !notice; i += 1) {
+    notice = await Notification.findOne({ user: owner._id }).lean();
+    if (!notice) await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.ok(notice, 'expected an in-app notice for the merchant');
+  assert.match(notice.message, /2/);
+  assert.match(notice.message, /وقف الرد/);
+});
+
+test('a lower cap fires sooner and a higher cap waits', async () => {
+  const strict = await makeBot({ name: 'Strict', supportContactEmail: 'support@morph-tv.com', maxHandoffsPerConversation: 1 });
+  const strictConv = await makeConversation(strict);
+  const first = await recordHandoff({ bot: strict, conversation: strictConv, replyText: 'support@morph-tv.com' });
+  assert.equal(first.capped, true);
+  assert.equal(strictConv.isHumanHandling, true);
+
+  const relaxed = await makeBot({ name: 'Relaxed', supportContactEmail: 'support@morph-tv.com', maxHandoffsPerConversation: 3 });
+  const relaxedConv = await makeConversation(relaxed);
+  for (let i = 0; i < 2; i += 1) {
+    await recordHandoff({ bot: relaxed, conversation: relaxedConv, replyText: 'support@morph-tv.com' });
+  }
+  assert.equal(relaxedConv.isHumanHandling, false);
+  const third = await recordHandoff({ bot: relaxed, conversation: relaxedConv, replyText: 'support@morph-tv.com' });
+  assert.equal(third.capped, true);
+});

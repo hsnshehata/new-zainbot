@@ -41,6 +41,12 @@ function copilotDraftKey(draftId) {
   return `copilot_draft:${draftId}`;
 }
 
+// The cap alert belongs to the conversation, not to a message: it fires once,
+// the moment the thread is parked, however many replies it took to get there.
+function handoffCapKey(conversationId) {
+  return `handoff_cap:${conversationId}`;
+}
+
 // A customer message can raise a complaint or a handoff, and the same conversation can
 // raise both more than once. The inbound message id is the identity: the same delivery
 // seen twice is one alert, a new message is a new one. When the channel gave us no id
@@ -55,6 +61,7 @@ function assistantReminderKey(reminderId) {
 }
 
 module.exports = {
+  handoffCapKey,
   lowStockAlertKey,
   dailyDigestKey,
   bookingEventKey,
