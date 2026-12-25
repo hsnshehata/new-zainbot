@@ -9,6 +9,7 @@ const { describeGraphFailure, describeCaughtError } = require('../services/metaS
 const { isGroupComment, isPermissionRefusal, recordUnreplyableComment } = require('../services/fbCommentGuard');
 const { isGenerationFailureReply } = require('../services/generationFailure');
 const { classifyWebhookEntry } = require('../services/webhookEventClassifier');
+const { recordHandoff } = require('../services/handoffCap');
 const { applyHumanHandoffMute } = require('../services/humanHandoff');
 
 const handleMessage = async (req, res) => {
@@ -233,6 +234,7 @@ const handleMessage = async (req, res) => {
               continue;
             }
             await sendMessage(senderPsid, responseText, decryptChannelToken(bot.facebookApiKey));
+            await noteBotReplyHandoff(bot, conversation, responseText);
             continue;
           } else if (webhookEvent.message_edit && !bot.messageEditsEnabled) {
             logger.warn('fb_message_edit_disabled', { botId: bot._id });
@@ -277,6 +279,7 @@ const handleMessage = async (req, res) => {
               continue;
             }
             await sendMessage(senderPsid, responseText, decryptChannelToken(bot.facebookApiKey));
+            await noteBotReplyHandoff(bot, conversation, responseText);
           } else if (webhookEvent.response_feedback) {
             const feedbackData = webhookEvent.response_feedback;
             const mid = feedbackData.mid;
@@ -472,6 +475,17 @@ const handleMessage = async (req, res) => {
     res.sendStatus(500);
   }
 };
+
+// Counts a handoff to support in the reply the bot just sent. Wrapped so a
+// counting failure can never undo a reply that already went out.
+async function noteBotReplyHandoff(bot, conversation, replyText) {
+  try {
+    return await recordHandoff({ bot, conversation, replyText });
+  } catch (err) {
+    logger.warn('handoff_cap_hook_failed', { botId: bot && String(bot._id), err: err && err.message });
+    return { counted: false, capped: false };
+  }
+}
 
 const sendMessage = (senderPsid, responseText, facebookApiKey) => {
   return new Promise((resolve, reject) => {

@@ -29,6 +29,15 @@ const botSchema = new mongoose.Schema({
   customInstructions: { type: String, trim: true, maxlength: 12_000, default: '' },
   objectives: [{ type: String, trim: true, maxlength: 300 }],
   handoffKeywords: [{ type: String, trim: true, maxlength: 100 }],
+  // A handoff to support is counted from the reply text, so the merchant's own
+  // published support contact is what makes a reply a handoff. Empty means the
+  // counter falls back to a support email or support link in the reply.
+  supportContactEmail: { type: String, trim: true, maxlength: 200, default: '' },
+  supportContactPhone: { type: String, trim: true, maxlength: 40, default: '' },
+  supportContactUrl: { type: String, trim: true, maxlength: 300, default: '' },
+  // How many handoffs in one conversation before the thread is parked for a
+  // human. Existing bots have no value and read the default (2).
+  maxHandoffsPerConversation: { type: Number, default: 2, min: 1, max: 10 },
   autoReplyEnabled: { type: Boolean, default: true },
   replyMode: {
     type: String,
