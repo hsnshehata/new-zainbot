@@ -294,16 +294,18 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   const saveSession = (payload) => {
-    const expiryMs = getTokenExpiryFromJwt(payload.token) || undefined;
     if (window.saveAuthSession) {
-      window.saveAuthSession({ ...payload, expiryMs });
-    } else {
-      localStorage.setItem('token', payload.token);
-      if (expiryMs) localStorage.setItem('tokenExpiry', `${expiryMs}`);
-      if (payload.role) localStorage.setItem('role', payload.role);
-      if (payload.userId) localStorage.setItem('userId', payload.userId);
-      if (payload.username) localStorage.setItem('username', payload.username);
+      // saveAuthSession derives the expiry from the token itself.
+      window.saveAuthSession({ ...payload });
+      return;
     }
+    const expiryMs = getTokenExpiryFromJwt(payload.token);
+    localStorage.setItem('token', payload.token);
+    if (expiryMs) localStorage.setItem('tokenExpiry', `${expiryMs}`);
+    else localStorage.removeItem('tokenExpiry');
+    if (payload.role) localStorage.setItem('role', payload.role);
+    if (payload.userId) localStorage.setItem('userId', payload.userId);
+    if (payload.username) localStorage.setItem('username', payload.username);
   };
 
   const clearSession = () => {
@@ -533,10 +535,15 @@ function isStrongPassword(password) {
 }
 
 function getTokenExpiryFromJwt(token) {
+  if (typeof window.getJwtExpiryMs === 'function') {
+    return window.getJwtExpiryMs(token);
+  }
   try {
     const payload = token.split('.')[1];
     if (!payload) return null;
-    const decoded = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')));
+    const normalized = payload.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
+    const decoded = JSON.parse(atob(padded));
     if (decoded && decoded.exp) {
       return decoded.exp * 1000;
     }

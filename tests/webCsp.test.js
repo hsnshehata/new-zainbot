@@ -132,6 +132,7 @@ test('SW precache entries resolve; precache stays public-shell-only', () => {
 
 test('service worker carries the F08 release cache name', () => {
   const name = swSource.match(/const\s+CACHE_NAME\s*=\s*['"]([^'"]+)['"]/)[1];
-  assert.equal(name, 'zainbot-v0.0041-release');
+  assert.equal(name, 'zainbot-v0.0042-tokenexpiry');
   assert.notEqual(name, 'zainbot-v0.0030-public-shell', 'release must rotate past the F03 name (warm upgrade path)');
+  assert.notEqual(name, 'zainbot-v0.0041-release', 'a change to a served asset rotates the cache so clients get the new JS');
 });
