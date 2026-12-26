@@ -93,36 +93,48 @@ function writePageCache(page, botId, payload) {
 window.readPageCache = readPageCache;
 window.writePageCache = writePageCache;
 
-// إدارة الجلسة والتوكن مع صلاحية زمنية بسيطة في الفرونت
+// إدارة الجلسة والتوكن: الصلاحية بتتقرا من التوكن نفسه، مفيش مدة
+// افتراضية في الفرونت. لو التوكن مش مقروء، مانكتبش صلاحية خالص ونسيب
+// القرار للسيرفر بدل ما نقلّد عمر الجلسة من عندنا.
 const TOKEN_KEY = 'token';
 const TOKEN_EXPIRY_KEY = 'tokenExpiry';
-const DEFAULT_TOKEN_TTL_MS = 60 * 60 * 1000; // ساعة افتراضية
 
 function clearAuthSession() {
   ['token', 'tokenExpiry', 'role', 'userId', 'username', 'selectedBotId', 'theme'].forEach((k) => localStorage.removeItem(k));
 }
 
-function saveAuthSession(session, ttlMs = DEFAULT_TOKEN_TTL_MS) {
-  if (!session || !session.token) return;
-  const expiry = session.expiryMs ? session.expiryMs : Date.now() + ttlMs;
-  localStorage.setItem(TOKEN_KEY, session.token);
-  localStorage.setItem(TOKEN_EXPIRY_KEY, `${expiry}`);
-  if (session.role) localStorage.setItem('role', session.role);
-  if (session.userId) localStorage.setItem('userId', session.userId);
-  if (session.username) localStorage.setItem('username', session.username);
+function decodeJwtPayload(token) {
+  const part = String(token || '').split('.')[1];
+  if (!part) return null;
+  const normalized = part.replace(/-/g, '+').replace(/_/g, '/');
+  // base64url drops the padding; atob throws when the length mod 4 is 1,
+  // so pad every variant before decoding.
+  const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
+  return JSON.parse(atob(padded));
 }
 
 // Expiry (ms) read from the JWT payload; null when the token is not a readable JWT.
 function getJwtExpiryMs(token) {
   try {
-    const part = String(token).split('.')[1];
-    if (!part) return null;
-    const json = atob(part.replace(/-/g, '+').replace(/_/g, '/'));
-    const payload = JSON.parse(json);
+    const payload = decodeJwtPayload(token);
     return payload && payload.exp ? payload.exp * 1000 : null;
   } catch (_err) {
     return null;
   }
+}
+
+function saveAuthSession(session) {
+  if (!session || !session.token) return;
+  const expiry = session.expiryMs || getJwtExpiryMs(session.token);
+  localStorage.setItem(TOKEN_KEY, session.token);
+  if (expiry) {
+    localStorage.setItem(TOKEN_EXPIRY_KEY, `${expiry}`);
+  } else {
+    localStorage.removeItem(TOKEN_EXPIRY_KEY);
+  }
+  if (session.role) localStorage.setItem('role', session.role);
+  if (session.userId) localStorage.setItem('userId', session.userId);
+  if (session.username) localStorage.setItem('username', session.username);
 }
 
 function getAuthToken() {

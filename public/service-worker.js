@@ -2,7 +2,7 @@
 // Canonical service worker. It must live at the site root so its default
 // scope is "/" and it can control every page.
 
-const CACHE_NAME = 'zainbot-v0.0041-release'; // F08: release gate — flushes F05/F06-noop/F07-era caches on warm upgrade
+const CACHE_NAME = 'zainbot-v0.0042-tokenexpiry'; // F08: release gate — flushes F05/F06-noop/F07-era caches on warm upgrade
 // Pre-cache the PUBLIC shell only: landing + shared shell assets. addAll()
 // is atomic — one missing URL aborts the whole precache, so every entry
 // must exist (proven by tests/webAssets.test.js: zero missing refs).

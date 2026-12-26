@@ -4549,7 +4549,8 @@
         body: JSON.stringify({ subjectUserId: userId })
       });
       if (res && res.token) {
-        localStorage.setItem('token', res.token);
+        if (window.saveAuthSession) window.saveAuthSession({ token: res.token });
+        else localStorage.setItem('token', res.token);
         alert(t.admin_legacy_impersonate_ok);
         window.location.reload();
       } else {
@@ -5497,10 +5498,20 @@
     if (!data?.token || !data?.session?.id) return alert(response?.message || (translations[currentLanguage] || translations.en).admin_impersonation_start_failed);
     sessionStorage.setItem('zainbot_admin_session', JSON.stringify({ token: localStorage.getItem('token'), tokenExpiry: localStorage.getItem('tokenExpiry'), role: localStorage.getItem('role'), userId: localStorage.getItem('userId'), username: localStorage.getItem('username') }));
     sessionStorage.setItem('zainbot_impersonation_session_id', data.session.id);
-    localStorage.setItem('token', data.token);
-    localStorage.setItem('role', data.subject?.role || 'user');
-    localStorage.setItem('userId', data.subject?.id || document.getElementById('impersonationSubjectId').value);
-    localStorage.setItem('username', data.subject?.username || '');
+    const impersonationSession = {
+      token: data.token,
+      role: data.subject?.role || 'user',
+      userId: data.subject?.id || document.getElementById('impersonationSubjectId').value,
+      username: data.subject?.username || ''
+    };
+    if (window.saveAuthSession) {
+      window.saveAuthSession(impersonationSession);
+    } else {
+      localStorage.setItem('token', impersonationSession.token);
+      localStorage.setItem('role', impersonationSession.role);
+      localStorage.setItem('userId', impersonationSession.userId);
+      localStorage.setItem('username', impersonationSession.username);
+    }
     window.location.reload();
   });
   document.getElementById('exitImpersonationBtn')?.addEventListener('click', async () => {

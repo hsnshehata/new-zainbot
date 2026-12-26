@@ -174,7 +174,10 @@ test('impersonation permissions and session workflow are byte-identical', () => 
   assert.match(dashboardScript, /apiFetch\('\/api\/admin\/impersonation\/sessions', \{ method: 'POST', body: JSON\.stringify\(\{ subjectUserId: document\.getElementById\('impersonationSubjectId'\)\.value, reason: document\.getElementById\('impersonationReason'\)\.value\.trim\(\) \}\) \}\)/);
   assert.match(dashboardScript, /sessionStorage\.setItem\('zainbot_admin_session'/);
   assert.match(dashboardScript, /sessionStorage\.setItem\('zainbot_impersonation_session_id', data\.session\.id\);/);
-  assert.match(dashboardScript, /localStorage\.setItem\('token', data\.token\);/);
+  // Session start stores the token through the helper so the expiry comes from the
+  // token itself; the direct write survives only as the no-helper fallback.
+  assert.match(dashboardScript, /window\.saveAuthSession\(impersonationSession\);/);
+  assert.match(dashboardScript, /localStorage\.setItem\('token', impersonationSession\.token\);/);
   // Session stop: end endpoint, admin restore, cleanup, reload.
   assert.match(dashboardScript, /\/api\/admin\/impersonation\/sessions\/\$\{encodeURIComponent\(sessionId\)\}\/end/);
   assert.match(dashboardScript, /sessionStorage\.removeItem\('zainbot_impersonation_session_id'\);/);
