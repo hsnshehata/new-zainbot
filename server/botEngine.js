@@ -1613,6 +1613,12 @@ async function processMessage(botId, userId, message, isImage = false, isVoice =
     }
 
     if (isVoice && !copilotFailClosed) {
+      // A failed voice message cannot carry a resume command. Respect the same
+      // timed-mute guard used for successfully transcribed messages below.
+      const suppressVoiceFailureReply = () => isCopilotMode || Boolean(
+        bot && !isAssistantBotId && !isCopilotMode && conversation.mutedUntil &&
+        new Date(conversation.mutedUntil) > new Date()
+      );
       try {
         const voiceSource = mediaUrl || message;
         if (voiceSource && (voiceSource.startsWith('http') || isDataUrl(voiceSource))) {
@@ -1622,11 +1628,11 @@ async function processMessage(botId, userId, message, isImage = false, isVoice =
           logger.info('💬 Transcribed audio message', { transcriptLength: (userMessageContent || '').length });
         } else {
           logger.warn('⚠️ No valid mediaUrl or audio payload for voice', { hasMediaUrl: !!mediaUrl, messageLength: (message || '').length });
-          return isCopilotMode ? null : 'عذرًا، لم أتمكن من تحليل الصوت بسبب رابط غير صالح. أرسل المقطع الصوتي من جديد أو اكتب النص.';
+          return suppressVoiceFailureReply() ? null : 'عذرًا، لم أتمكن من تحليل الصوت بسبب رابط غير صالح. أرسل المقطع الصوتي من جديد أو اكتب النص.';
         }
       } catch (err) {
         logger.error('voice_transcription_failed', { err: describeCaughtError(err) });
-        return isCopilotMode ? null : 'عذرًا، لم أتمكن من تحليل المقطع الصوتي. حاول إرساله مرة أخرى أو اكتب النص.';
+        return suppressVoiceFailureReply() ? null : 'عذرًا، لم أتمكن من تحليل المقطع الصوتي. حاول إرساله مرة أخرى أو اكتب النص.';
       }
     } else if (isVoice) {
       userMessageContent = message || placeholderForMedia(false, true);

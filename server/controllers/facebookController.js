@@ -252,15 +252,30 @@ const handleMessage = async (req, res) => {
             if (message.text) {
               logger.info('fb_text_message', { userId: prefixedSenderId });
             } else if (message.attachments) {
-              const attachment = message.attachments[0];
-              if (attachment.type === 'image') {
+              // Malformed webhook shapes (empty array, null element, missing payload) must not
+              // escape as a 500: the batch would stop and the customer would get no reply.
+              const attachmentList = Array.isArray(message.attachments) ? message.attachments : [];
+              const firstAttachment = attachmentList.length > 0 && attachmentList[0] && typeof attachmentList[0] === 'object'
+                ? attachmentList[0]
+                : null;
+              const attachmentPayload = firstAttachment && firstAttachment.payload && typeof firstAttachment.payload === 'object'
+                ? firstAttachment.payload
+                : null;
+              const attachmentUrl = attachmentPayload && typeof attachmentPayload.url === 'string' && attachmentPayload.url.length > 0
+                ? attachmentPayload.url
+                : null;
+              const attachment = firstAttachment;
+              if (!attachment) {
+                logger.warn('fb_message_unknown', { userId: prefixedSenderId });
+                text = 'عذرًا، لا أستطيع فهم هذه الرسالة.';
+              } else if (attachment.type === 'image') {
                 isImage = true;
-                mediaUrl = attachment.payload.url;
+                mediaUrl = attachmentUrl;
                 text = '[صورة]';
                 logger.info('fb_image_message', { userId: prefixedSenderId });
               } else if (attachment.type === 'audio') {
                 isVoice = true;
-                mediaUrl = attachment.payload.url;
+                mediaUrl = attachmentUrl;
                 text = '';
                 logger.info('fb_audio_message', { userId: prefixedSenderId });
               } else {
