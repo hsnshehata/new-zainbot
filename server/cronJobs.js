@@ -530,6 +530,9 @@ async function runBotSalesRecovery(botId) {
   const candidateConversations = await Conversation.find({
     botId: bot._id,
     isHumanHandling: false,
+    // A thread parked by the handoff cap is waiting for a person: a sales
+    // follow-up on top of it is noise the merchant never asked for.
+    handoffCappedAt: null,
     followUpSentAt: { $exists: false },
     $or: [
       { category: { $in: ['مهتم بشدة 🔥', 'طلب أسعار 💰', 'طلب حجز 📅'] } },

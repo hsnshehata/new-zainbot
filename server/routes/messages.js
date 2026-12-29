@@ -12,6 +12,7 @@ const logger = require("../logger");
 const { describeGraphFailure, describeCaughtError } = require('../services/metaSendErrors');
 const { getBotAccessFilter, loadAccessibleBot } = require("../middleware/botAccess");
 const { deliverReply: deliverManualReply } = require("../services/channelDeliveryService");
+const { resetHandoffCap } = require('../services/handoffCap');
 
 const SOCIAL_USERNAME_PLACEHOLDERS = new Set(["مستخدم فيسبوك", "مستخدم إنستجرام"]);
 const ENRICH_MAX_PER_REQUEST = 5;
@@ -352,6 +353,11 @@ const CONVERSATION_SUMMARY_PROJECT = Object.freeze({
   channel: 1,
   updatedAt: 1,
   isHumanHandling: 1,
+  // The cap parks a thread without claiming a human took over, so the inbox
+  // needs both fields to tell "handed to a person" from "bot stopped, nobody
+  // picked it up".
+  handoffCappedAt: 1,
+  handoffCount: 1,
   category: 1,
   messageCount: {
     $cond: [{ $isArray: "$messages" }, { $size: "$messages" }, 0],
@@ -580,6 +586,8 @@ router.get("/conversations", authenticate, loadAccessibleBot, async (req, res) =
         channel: conv.channel,
         updatedAt: conv.updatedAt || (lastMessage ? lastMessage.timestamp : null),
         isHumanHandling: Boolean(conv.isHumanHandling),
+        handoffCappedAt: conv.handoffCappedAt || null,
+        handoffCount: Number.isFinite(conv.handoffCount) ? conv.handoffCount : 0,
         category: conv.category || "",
         messageCount: Number.isFinite(conv.messageCount) ? conv.messageCount : 0,
         lastMessage,
@@ -785,8 +793,17 @@ router.patch("/conversations/:id/handoff", authenticate, async (req, res) => {
       return res.status(404).json({ success: false, message: "المحادثة غير موجودة" });
     }
     conversation.isHumanHandling = Boolean(isHumanHandling);
+    if (!conversation.isHumanHandling) {
+      // A person releasing the thread is also the end of a cap park: the bot
+      // may reply again, and a later loop can park the thread once more.
+      resetHandoffCap(conversation);
+    }
     await conversation.save();
-    res.json({ success: true, isHumanHandling: conversation.isHumanHandling });
+    res.json({
+      success: true,
+      isHumanHandling: conversation.isHumanHandling,
+      handoffCappedAt: conversation.handoffCappedAt || null,
+    });
   } catch (err) {
     logger.error("Error updating human handoff", { err });
     res.status(500).json({ success: false, message: "خطأ في تعديل حالة المحادثة" });

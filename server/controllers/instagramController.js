@@ -10,12 +10,24 @@ const { recordHandoff } = require('../services/handoffCap');
 
 // Counts a handoff to support in the reply the bot just sent. Wrapped so a
 // counting failure can never undo a reply that already went out.
-async function noteBotReplyHandoff(bot, conversation, replyText) {
+async function noteBotReplyHandoff(bot, conversation, replyText, customerMessage) {
   try {
-    return await recordHandoff({ bot, conversation, replyText });
+    return await recordHandoff({ bot, conversation, replyText, customerMessage });
   } catch (err) {
     logger.warn('handoff_cap_hook_failed', { botId: bot && String(bot._id), err: err && err.message });
     return { counted: false, capped: false };
+  }
+}
+
+// The cap parks the thread; the customer gets one closing message instead of
+// silence. Sent after the reply that hit the cap.
+async function sendHandoffCapNotice(bot, recipientId, handoff) {
+  if (!handoff || !handoff.capped || !handoff.customerNotice) return;
+  try {
+    await sendMessage(recipientId, handoff.customerNotice, decryptChannelToken(bot.instagramApiKey));
+    logger.info('handoff_cap_notice_sent', { botId: String(bot._id) });
+  } catch (err) {
+    logger.warn('handoff_cap_notice_send_failed', { botId: String(bot._id), ...describeGraphFailure(err) });
   }
 }
 
@@ -295,7 +307,8 @@ const handleMessage = async (req, res) => {
               continue;
             }
             await sendMessage(senderId, responseText, decryptChannelToken(bot.instagramApiKey));
-            await noteBotReplyHandoff(bot, conversation, responseText);
+            const editHandoff = await noteBotReplyHandoff(bot, conversation, responseText, editedMessage.text);
+            await sendHandoffCapNotice(bot, senderId, editHandoff);
             continue;
           } else if (event.message_edit && !bot.instagramMessageEditsEnabled) {
             logger.warn('ig_message_edit_disabled', { botId: bot._id });
@@ -348,7 +361,8 @@ const handleMessage = async (req, res) => {
 
             logger.info('ig_send_message_attempt', { senderId });
             await sendMessage(senderId, reply, decryptChannelToken(bot.instagramApiKey));
-            await noteBotReplyHandoff(bot, conversation, reply);
+            const handoff = await noteBotReplyHandoff(bot, conversation, reply, text);
+            await sendHandoffCapNotice(bot, senderId, handoff);
           } else {
             logger.warn('ig_unhandled_event', { userId: prefixedSenderId });
           }

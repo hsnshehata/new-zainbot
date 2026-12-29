@@ -8,6 +8,27 @@ const { recordHandoffForUser } = require("../services/handoffCap");
 // Module scope: the outer catch below also logs, and a block-scoped logger made that catch throw a ReferenceError.
 const logger = require("../logger");
 
+// One text message to a WhatsApp customer. Extracted so the reply and the
+// handoff-cap closing message go out the same way.
+async function postWhatsAppText(phoneNumberId, to, text) {
+  return fetch(
+    `https://graph.facebook.com/v20.0/${phoneNumberId}/messages`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        to,
+        type: "text",
+        text: { body: text },
+      }),
+    }
+  );
+}
+
 // Webhook verification: the old verifyWebhook handler was removed. It was
 // never mounted (the real GET verification lives in routes/webhook.js via
 // verifySubscription with an env token and timing-safe comparison), and a
@@ -140,22 +161,8 @@ const processWebhook = async (req, res) => {
         }
 
         // Send reply back to WhatsApp
-        const sendResponse = await fetch(
-          `https://graph.facebook.com/v20.0/${body.entry[0].changes[0].value.metadata.phone_number_id}/messages`,
-          {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              messaging_product: "whatsapp",
-              to: userId,
-              type: "text",
-              text: { body: reply },
-            }),
-          }
-        );
+        const phoneNumberId = body.entry[0].changes[0].value.metadata.phone_number_id;
+        const sendResponse = await postWhatsAppText(phoneNumberId, userId, reply);
 
         // botId must come from the loaded bot document: a bare `botId`
         // variable does not exist in this scope, and the ReferenceError
@@ -174,7 +181,30 @@ const processWebhook = async (req, res) => {
           // Count a handoff to support in the reply that just went out. The
           // conversation is only read when the reply carries the support
           // contact, and a counting failure never touches the reply.
-          await recordHandoffForUser({ bot, channel: 'whatsapp', userId, replyText: reply });
+          const handoff = await recordHandoffForUser({
+            bot,
+            channel: 'whatsapp',
+            userId,
+            replyText: reply,
+            customerMessage: message || '',
+          });
+          // The cap parks the thread; the customer gets one closing message
+          // instead of silence. Failure here changes nothing about the pause.
+          if (handoff && handoff.capped && handoff.customerNotice) {
+            try {
+              const noticeResponse = await postWhatsAppText(phoneNumberId, userId, handoff.customerNotice);
+              if (!noticeResponse || noticeResponse.ok !== true) {
+                logger.warn('handoff_cap_notice_send_failed', {
+                  botId: bot._id,
+                  status: Number.isInteger(noticeResponse && noticeResponse.status) ? noticeResponse.status : undefined,
+                });
+              } else {
+                logger.info('handoff_cap_notice_sent', { botId: bot._id });
+              }
+            } catch (err) {
+              logger.warn('handoff_cap_notice_send_failed', { botId: bot._id, ...describeCaughtError(err) });
+            }
+          }
         }
       }
       res.sendStatus(200);

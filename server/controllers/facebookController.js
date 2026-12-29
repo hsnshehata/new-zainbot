@@ -234,7 +234,8 @@ const handleMessage = async (req, res) => {
               continue;
             }
             await sendMessage(senderPsid, responseText, decryptChannelToken(bot.facebookApiKey));
-            await noteBotReplyHandoff(bot, conversation, responseText);
+            const editHandoff = await noteBotReplyHandoff(bot, conversation, responseText, editedText);
+            await sendHandoffCapNotice(bot, senderPsid, editHandoff);
             continue;
           } else if (webhookEvent.message_edit && !bot.messageEditsEnabled) {
             logger.warn('fb_message_edit_disabled', { botId: bot._id });
@@ -294,7 +295,8 @@ const handleMessage = async (req, res) => {
               continue;
             }
             await sendMessage(senderPsid, responseText, decryptChannelToken(bot.facebookApiKey));
-            await noteBotReplyHandoff(bot, conversation, responseText);
+            const handoff = await noteBotReplyHandoff(bot, conversation, responseText, text);
+            await sendHandoffCapNotice(bot, senderPsid, handoff);
           } else if (webhookEvent.response_feedback) {
             const feedbackData = webhookEvent.response_feedback;
             const mid = feedbackData.mid;
@@ -493,12 +495,25 @@ const handleMessage = async (req, res) => {
 
 // Counts a handoff to support in the reply the bot just sent. Wrapped so a
 // counting failure can never undo a reply that already went out.
-async function noteBotReplyHandoff(bot, conversation, replyText) {
+async function noteBotReplyHandoff(bot, conversation, replyText, customerMessage) {
   try {
-    return await recordHandoff({ bot, conversation, replyText });
+    return await recordHandoff({ bot, conversation, replyText, customerMessage });
   } catch (err) {
     logger.warn('handoff_cap_hook_failed', { botId: bot && String(bot._id), err: err && err.message });
     return { counted: false, capped: false };
+  }
+}
+
+// When the cap parks the thread the customer must not be left in silence: the
+// bot says it is handing the conversation to support and how to reach them.
+// Sent after the reply that hit the cap, so the customer always gets it.
+async function sendHandoffCapNotice(bot, recipientId, handoff) {
+  if (!handoff || !handoff.capped || !handoff.customerNotice) return;
+  try {
+    await sendMessage(recipientId, handoff.customerNotice, decryptChannelToken(bot.facebookApiKey));
+    logger.info('handoff_cap_notice_sent', { botId: String(bot._id) });
+  } catch (err) {
+    logger.warn('handoff_cap_notice_send_failed', { botId: String(bot._id), ...describeGraphFailure(err) });
   }
 }
 

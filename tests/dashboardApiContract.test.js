@@ -260,6 +260,8 @@ test('messages conversations returns projected summaries without full messages a
     channel: 'whatsapp',
     updatedAt: lastTs.toISOString(),
     isHumanHandling: true,
+    handoffCappedAt: null,
+    handoffCount: 0,
     category: 'order',
     messageCount: 42,
     lastMessage: {
@@ -288,6 +290,41 @@ test('messages conversations returns projected summaries without full messages a
   assert.equal(second.pendingDraft, null);
   assert.equal(second.hasPendingDraft, false);
   assert.equal(second.messages, undefined);
+  assert.equal(second.handoffCappedAt, null);
+});
+
+test('a thread parked by the handoff cap reaches the inbox with the cap, not as a human handoff', async () => {
+  stubAuthenticatedUser(fakeUserDoc());
+  Bot.findOne = async () => ({ _id: OTHER_BOT_ID, userId: OWNER_ID });
+
+  const cappedAt = new Date('2026-12-29T07:52:44.000Z');
+  Conversation.aggregate = async () => [
+    {
+      _id: '507f191e810c19729de86051',
+      botId: OTHER_BOT_ID,
+      userId: 'facebook_7451234567890123',
+      username: 'مستخدم فيسبوك',
+      channel: 'facebook',
+      updatedAt: cappedAt,
+      isHumanHandling: false,
+      handoffCappedAt: cappedAt,
+      handoffCount: 2,
+      category: '',
+      messageCount: 4,
+      lastMessage: { role: 'assistant', content: 'support@morph-tv.com', timestamp: cappedAt },
+    },
+  ];
+  CopilotDraft.find = () => ({ sort: () => ({ lean: async () => [] }) });
+
+  const res = await supertest(app)
+    .get(`/api/messages/conversations?botId=${OTHER_BOT_ID}`)
+    .set('Authorization', `Bearer ${ownerToken()}`);
+
+  assert.equal(res.status, 200);
+  const row = res.body.data[0];
+  assert.equal(row.isHumanHandling, false, 'no human took over');
+  assert.equal(row.handoffCappedAt, cappedAt.toISOString(), 'the inbox can show the cap');
+  assert.equal(row.handoffCount, 2);
 });
 
 test('messages conversations supports cheap filtered+limited onboarding probe without draft lookup', async () => {

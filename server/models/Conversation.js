@@ -32,6 +32,11 @@ const conversationSchema = new mongoose.Schema({
   // until a human clears isHumanHandling, not until a timer runs out.
   handoffCount: { type: Number, default: 0 },
   handoffCappedAt: { type: Date, default: null },
+  // Answers the bot gave to the customer's own "how do I reach support"
+  // question. They are not handoffs and never park the thread; the merchant is
+  // told once when the customer has had to ask CONTACT_ANSWER_NOTICE_AT times.
+  contactAnswerCount: { type: Number, default: 0 },
+  contactAnswerNoticeAt: { type: Date, default: null },
   followUpSentAt: { type: Date },
   category: { type: String, trim: true, default: '' },
   labels: [{
