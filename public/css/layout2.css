@@ -86,6 +86,7 @@
 }
 .header-classic .icons .icon:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(0,0,0,.12); }
 .header-classic .icons .icon i { font-size: 18px; }
+.header-classic .icons button.icon { padding:0; margin:0; font:inherit; cursor:pointer; }
 .header-classic .icons .icon .badge { position:absolute; inset-inline-end:-6px; inset-block-start:-6px; background: var(--primary-color); color:#fff; border-radius:999px; padding:0 6px; font-size:11px; line-height:18px; height:18px; }
 .header-classic .icons .icon.active { background: rgba(254, 226, 226, .8); color:#dc2626; }
 
