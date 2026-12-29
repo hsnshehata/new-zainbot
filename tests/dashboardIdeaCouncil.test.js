@@ -382,6 +382,15 @@ function seedDraftInputs(doc, text = 'x'.repeat(150)) {
   doc.getElementById('ideaOutputLang').value = 'ar';
 }
 
+function fillCardFields(doc) {
+  for (const id of ['ideaCardFldTitle', 'ideaCardFldPitch', 'ideaCardFldCustomer', 'ideaCardFldProblem',
+    'ideaCardFldSolution', 'ideaCardFldValue', 'ideaCardFldCoreQuestion']) {
+    doc.getElementById(id).value = 'v';
+  }
+  doc.getElementById('ideaCardFldRevenue').value = '';
+  doc.getElementById('ideaCardFldAlternatives').value = '';
+}
+
 test('saveIdeaDraft validates length, then POSTs (new) or PUTs (existing)', async () => {
   const doc = makeDocument();
   const alerts = [];
@@ -538,6 +547,81 @@ test('the character counter is LTR-isolated so the count is not flipped in RTL',
   );
 });
 
+test('convene refuses an unticked confirmation visibly instead of silently', async () => {
+  const doc = makeDocument();
+  const { council, req } = makeCouncilFull(doc, {
+    routes: {
+      'GET /api/idea-council/ideas/idea-1': {
+        success: true,
+        data: { ...DRAFT_IDEA, status: 'AWAITING_CONFIRMATION', structuredCard: { title: 'T' } },
+      },
+    },
+  });
+  await council.openIdea('idea-1');
+  fillCardFields(doc);
+  doc.getElementById('ideaConfirmCheckbox').checked = false;
+  await council.handleConveneCouncilSubmit({ preventDefault() {} });
+  const writes = req.calls.filter((c) => (c.options.method || 'GET') !== 'GET');
+  assert.deepEqual(writes, [], 'an unconfirmed card must never reach the API');
+  const note = doc.getElementById('ideaCardFormNote');
+  assert.equal(note.style.display, 'block', 'the refusal must be visible in the card view');
+  assert.ok(note.textContent.includes('idea_msg_confirm_checkbox_req'));
+});
+
+test('convene names the first empty required card field', async () => {
+  const doc = makeDocument();
+  const { council, req } = makeCouncilFull(doc, {
+    routes: {
+      'GET /api/idea-council/ideas/idea-1': {
+        success: true,
+        data: { ...DRAFT_IDEA, status: 'AWAITING_CONFIRMATION', structuredCard: { title: 'T' } },
+      },
+    },
+  });
+  await council.openIdea('idea-1');
+  fillCardFields(doc);
+  doc.getElementById('ideaCardFldSolution').value = '   ';
+  doc.getElementById('ideaConfirmCheckbox').checked = true;
+  await council.handleConveneCouncilSubmit({ preventDefault() {} });
+  assert.deepEqual(req.calls.filter((c) => (c.options.method || 'GET') !== 'GET'), []);
+  const note = doc.getElementById('ideaCardFormNote');
+  assert.equal(note.style.display, 'block');
+  assert.ok(note.textContent.includes('idea_msg_card_field_required'));
+  assert.ok(note.textContent.includes('idea_fld_solution'), 'the note must name the offending field');
+});
+
+test('a valid confirmed card clears the note and convenes', async () => {
+  const doc = makeDocument();
+  const { council, req } = makeCouncilFull(doc, {
+    routes: {
+      'GET /api/idea-council/ideas/idea-1': {
+        success: true,
+        data: { ...DRAFT_IDEA, status: 'AWAITING_CONFIRMATION', structuredCard: { title: 'T' } },
+      },
+      'PUT /api/idea-council/ideas/idea-1/card': { success: true, data: {} },
+      'POST /api/idea-council/ideas/idea-1/convene': { success: true, runId: 'run-9' },
+      'GET /api/idea-council/usage': { success: true, data: { ideasRemaining: 2 } },
+      'GET /api/idea-council/runs/run-9': { success: true, data: { status: 'RUNNING', stage: 'RESEARCH', agents: [] } },
+    },
+  });
+  await council.openIdea('idea-1');
+  fillCardFields(doc);
+  doc.getElementById('ideaConfirmCheckbox').checked = true;
+  doc.getElementById('ideaCardFormNote').style.display = 'block';
+  await council.handleConveneCouncilSubmit({ preventDefault() {} });
+  assert.equal(doc.getElementById('ideaCardFormNote').style.display, 'none');
+  assert.ok(req.calls.some((c) => c.url === '/api/idea-council/ideas/idea-1/convene'));
+  council.dispose();
+});
+
+test('the card form is novalidate so refusals are reported, never swallowed', () => {
+  assert.ok(
+    /<form id="ideaCardEditForm" novalidate>/.test(dashboardHtml),
+    'native validation would stop the submit event before the handler can explain itself',
+  );
+  assert.ok(/id="ideaCardFormNote"[^>]*role="alert"/.test(dashboardHtml), 'the note must be announced');
+});
+
 test('convene persists the card, sends idempotency, starts polling', async () => {
   const doc = makeDocument();
   const { council, req } = makeCouncilFull(doc, {
@@ -550,6 +634,7 @@ test('convene persists the card, sends idempotency, starts polling', async () =>
     },
   });
   await council.openIdea('idea-1');
+  fillCardFields(doc);
   doc.getElementById('ideaConfirmCheckbox').checked = true;
   await council.handleConveneCouncilSubmit({ preventDefault() {} });
   const convene = req.calls.find((c) => c.url === '/api/idea-council/ideas/idea-1/convene');
