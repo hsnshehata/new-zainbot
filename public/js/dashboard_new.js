@@ -7100,6 +7100,7 @@
       const active = btn.getAttribute('data-tier') === selectedPlanTier;
       btn.style.borderColor = active ? 'var(--orange)' : 'var(--glass-border)';
       btn.style.background = active ? 'rgba(255,150,50,0.15)' : '';
+      btn.setAttribute('aria-pressed', String(active));
     });
     const badge = document.getElementById('currentPlanBadge');
     if (badge && currentUser) {
