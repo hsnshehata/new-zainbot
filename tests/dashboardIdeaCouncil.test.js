@@ -312,6 +312,7 @@ test('updateFollowupTypeButtons paints selection without owning state', () => {
 test('unit-economics helpers compute without throwing', () => {
   const doc = makeDocument();
   const c = makeCouncil(doc);
+  doc.getElementById('ideaCalcBasis').value = 'commission';
   doc.getElementById('ideaCalcRangeAov').value = '100';
   doc.getElementById('ideaCalcRangeMargin').value = '50';
   doc.getElementById('ideaCalcRangeDirectCosts').value = '10';
@@ -1070,4 +1071,113 @@ test('switching idea resets the selected round for export and missing reports do
   } finally {
     globalThis.alert = old;
   }
+});
+
+test('calculator distinguishes cost ownership, no break-even, empty data, and zero costs', () => {
+  const doc=makeDocument(), c=makeCouncil(doc), el=id=>doc.getElementById(id);
+  const saved={currency:'EGP',averageOrderValue:650,directCostsPerUnit:420,takeRatePercent:35,estimatedMonthlyFixedCosts:6000,keyFinancialRisk:'saved note'};
+  const original=JSON.stringify(saved);
+  c.renderUnitEconomics(saved,'one');
+  assert.equal(el('ideaCalcBasis').value,'');
+  assert.equal(el('ideaCalcNetContribution').textContent,'—');
+  assert.equal(el('ideaCalcRangeAov').disabled,true);
+  assert.ok(el('ideaCalcReportInputs').textContent.includes('650'));
+  const choose=b=>{el('ideaCalcBasis').value=b;el('ideaCalcBasis')._listeners.change[0]()};
+  const values=(p,cost,f,r)=>{el('ideaCalcRangeAov').value=p;el('ideaCalcRangeDirectCosts').value=cost;el('ideaCalcRangeFixedCosts').value=f;el('ideaCalcRangeMargin').value=r;c.updateUnitEconomicsDisplay()};
+  choose('retail');values('650','420','6000','');
+  assert.equal(el('ideaCalcMarginRow').hidden,true);
+  assert.equal(el('ideaCalcNetContribution').textContent,'+230.00 EGP');
+  assert.match(el('ideaCalcBreakevenOrders').textContent,/^27 /);
+  choose('commission');
+  for(const id of ['ideaCalcRangeDirectCosts','ideaCalcRangeFixedCosts','ideaCalcRangeMargin'])assert.equal(el(id).value,'');
+  values('650','420','6000','35');
+  assert.equal(el('ideaCalcNetContribution').textContent,'-192.50 EGP');
+  assert.equal(el('ideaCalcBreakevenOrders').textContent,'idea_econ_no_break_even');
+  assert.equal(el('ideaCalcDailyOrders').textContent,'—');
+  assert.ok(el('ideaCalcModelRisk').textContent.includes('saved note'));
+  assert.ok(!el('ideaCalcFinancialRiskText').textContent.includes('saved note'));
+  c.renderUnitEconomics(saved,'one',true);
+  assert.equal(el('ideaCalcBasis').value,'commission');
+  assert.equal(el('ideaCalcRangeDirectCosts').value,'420');
+  c.renderUnitEconomics({...saved,averageOrderValue:200},'two',true);
+  assert.equal(el('ideaCalcBasis').value,'');
+  assert.equal(el('ideaCalcRangeDirectCosts').value,'');
+  assert.equal(el('ideaCalcNetContribution').textContent,'—');
+  assert.ok(el('ideaCalcReportInputs').textContent.includes('200'));
+  choose('grossMargin');values('650','0','0','35');
+  assert.equal(el('ideaCalcNetContribution').textContent,'+227.50 EGP');
+  assert.match(el('ideaCalcBreakevenOrders').textContent,/^0 /);
+  el('ideaCalcRangeDirectCosts').value='';c.updateUnitEconomicsDisplay();
+  assert.equal(el('ideaCalcNetContribution').textContent,'—');
+  assert.equal(el('ideaCalcBreakevenOrders').textContent,'—');
+  assert.equal(JSON.stringify(saved),original);
+  assert.equal(el('ideaCalcRangeAov')._listeners.input.length,1);
+  assert.equal(el('ideaCalcBasis')._listeners.change.length,1);
+});
+
+test('locale change preserves the displayed archived round and local calculator assumptions', async () => {
+  const doc=makeDocument(), langState={lang:'en'}, el=id=>doc.getElementById(id);
+  const idea={_id:'multi',title:'Fixture',status:'COMPLETED',runs:[
+    {runId:'r1',finalReport:{verdict:'PIVOT',unitEconomics:{currency:'EGP',averageOrderValue:100}}},
+    {runId:'r2',finalReport:{verdict:'BUILD',unitEconomics:{currency:'EGP',averageOrderValue:650}}}
+  ]};
+  const {council,req}=makeCouncilFull(doc,{lang:()=>langState.lang,
+    t:(k,f='')=>langState.lang==='ar'?'AR:'+k:(f||k),
+    routes:{'GET /api/idea-council/ideas/multi':{success:true,data:idea}}
+  });
+  await council.openIdea('multi');
+  assert.ok(el('ideaCalcReportInputs').textContent.includes('650'));
+  council.selectRun('r1');
+  assert.ok(el('ideaCalcReportInputs').textContent.includes('100'));
+  el('ideaCalcBasis').value='retail'; el('ideaCalcBasis')._listeners.change[0]();
+  el('ideaCalcRangeAov').value='100';el('ideaCalcRangeDirectCosts').value='25';el('ideaCalcRangeFixedCosts').value='300';council.updateUnitEconomicsDisplay();
+  const n=req.calls.length;langState.lang='ar';council.refreshLanguage();
+  assert.ok(el('ideaCalcReportInputs').textContent.includes('100'));
+  assert.equal(el('ideaCalcBasis').value,'retail');
+  assert.equal(el('ideaCalcRangeDirectCosts').value,'25');
+  assert.equal(el('ideaCalcNetContribution').textContent,'+75.00 EGP');
+  assert.equal(req.calls.length,n);
+  council.selectRun('r2');
+  assert.equal(el('ideaCalcBasis').value,'');
+  assert.ok(el('ideaCalcReportInputs').textContent.includes('650'));
+});
+
+test('calculator has all local-only AR and EN translations with accessible labels',()=>{
+  const win={};new Function('window',translationsSource)(win);
+  const en=win.DASHBOARD_TRANSLATIONS.en,ar=win.DASHBOARD_TRANSLATIONS.ar;
+  const keys=['idea_econ_local_subtitle','idea_econ_report_assumptions','idea_econ_basis_label','idea_econ_choose_basis','idea_econ_basis_retail','idea_econ_basis_commission','idea_econ_basis_gross','idea_econ_commission_rate','idea_econ_gross_margin','idea_econ_retail_costs','idea_econ_platform_costs','idea_econ_extra_costs','idea_econ_confirm_costs','idea_econ_own_fixed','idea_econ_no_break_even','idea_econ_basis_required','idea_econ_inputs_required','idea_econ_nonpositive','idea_econ_zero_profit_only','idea_econ_simulated','idea_econ_report_aov','idea_econ_report_rate','idea_econ_report_costs','idea_econ_report_no_values','idea_econ_report_risk','idea_econ_daily_basis'];
+  assert.equal(new Set(keys).size,26);
+  for(const k of keys){assert.ok(en[k]&&ar[k],k)}
+  for(const id of ['ideaCalcBasis','ideaCalcRangeAov','ideaCalcRangeMargin','ideaCalcRangeDirectCosts','ideaCalcRangeFixedCosts']){
+    assert.match(dashboardHtml,new RegExp('for="'+id+'"'));assert.equal((dashboardHtml.match(new RegExp('id="'+id+'"','g'))||[]).length,1);
+  }
+});
+
+test('calculator distinguishes zero contribution with zero fixed costs from losses and positive contribution', () => {
+  const doc=makeDocument(), c=makeCouncil(doc), el=id=>doc.getElementById(id);
+  c.renderUnitEconomics({currency:'EGP'},'zero-fixture');
+  el('ideaCalcBasis').value='retail';
+  el('ideaCalcBasis')._listeners.change[0]();
+  el('ideaCalcRangeAov').value='100';
+  const update=(cost,fixed)=>{el('ideaCalcRangeDirectCosts').value=cost;el('ideaCalcRangeFixedCosts').value=fixed;c.updateUnitEconomicsDisplay()};
+  update('100','0');
+  assert.equal(el('ideaCalcNetContribution').textContent,'+0.00 EGP');
+  assert.equal(el('ideaCalcNetContribution').style.color,'var(--text-muted)');
+  assert.equal(el('ideaCalcBreakevenOrders').textContent,'0 idea_unit_orders_mo');
+  assert.equal(el('ideaCalcDailyOrders').textContent,'0 idea_unit_orders_day');
+  assert.equal(el('ideaCalcFinancialRiskText').textContent,'idea_econ_zero_profit_only');
+  assert.equal(el('ideaCalcFinancialRiskText').style.color,'var(--text-muted)');
+  update('100','1');
+  assert.equal(el('ideaCalcBreakevenOrders').textContent,'idea_econ_no_break_even');
+  assert.equal(el('ideaCalcDailyOrders').textContent,'—');
+  assert.equal(el('ideaCalcFinancialRiskText').textContent,'idea_econ_nonpositive');
+  update('101','0');
+  assert.equal(el('ideaCalcNetContribution').textContent,'-1.00 EGP');
+  assert.equal(el('ideaCalcBreakevenOrders').textContent,'idea_econ_no_break_even');
+  assert.equal(el('ideaCalcFinancialRiskText').textContent,'idea_econ_nonpositive');
+  update('99','0');
+  assert.equal(el('ideaCalcNetContribution').textContent,'+1.00 EGP');
+  assert.equal(el('ideaCalcBreakevenOrders').textContent,'0 idea_unit_orders_mo');
+  assert.equal(el('ideaCalcDailyOrders').textContent,'0 idea_unit_orders_day');
+  assert.equal(el('ideaCalcFinancialRiskText').textContent,'idea_econ_simulated');
 });
