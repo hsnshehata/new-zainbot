@@ -69,11 +69,11 @@
 
   // خريطة القوالب — الملفات الفعلية تعيش تحت /css و /js
   const TEMPLATE_ASSETS = {
-    layout1: { css: '/css/layout1.css', js: '/js/layout1.js', label: 'القالب الأول' },
-    layout2: { css: '/css/layout2.css', js: '/js/layout2.js', label: 'القالب الثاني' },
-    layout3: { css: '/css/layout3.css', js: '/js/layout3.js', label: 'القالب الثالث' },
+    layout1: { css: '/css/layout1.css', js: '/js/layout1.js?v=20261229-storefront-focus', label: 'القالب الأول' },
+    layout2: { css: '/css/layout2.css', js: '/js/layout2.js?v=20261229-storefront-focus', label: 'القالب الثاني' },
+    layout3: { css: '/css/layout3.css', js: '/js/layout3.js?v=20261229-storefront-focus', label: 'القالب الثالث' },
     // لا يوجد قالب رابع منشور؛ أي store محفوظ عليه layout4 يستخدم الأول
-    layout4: { css: '/css/layout1.css', js: '/js/layout1.js', label: 'القالب الأول' }
+    layout4: { css: '/css/layout1.css', js: '/js/layout1.js?v=20261229-storefront-focus', label: 'القالب الأول' }
   };
 
   async function bootstrap(){
@@ -111,6 +111,10 @@
         await loadScript('/js/cloudinary-delivery.js?v=20261217-cld');
       }
       await loadScript('/js/storefront-safe.js?v=20261217-cld');
+      if (!window.ZainBotA11y) {
+        try { await loadScript('/js/ui-accessibility.js?v=20261229-storefront-focus'); }
+        catch (_) { /* Mixed-cache/offline recovery: layouts retain baseline close behavior. */ }
+      }
       await loadScript(assets.js);
 
       // انتظار جاهزية القالب

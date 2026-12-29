@@ -635,7 +635,7 @@
         } else if (act === 'product'){
           const pid = heroCta.getAttribute('data-product-id');
           const p = ctx.products.find(x=> String(x._id) === String(pid));
-          if (p){ showProduct(p, { store: ctx.store }); }
+          if (p){ showProduct(p, { store: ctx.store, opener: heroCta }); }
         }
       });
     }
@@ -648,7 +648,7 @@
         if (act === 'product'){
           const pid = heroBannerImg.getAttribute('data-product-id');
           const p = ctx.products.find(x=> String(x._id) === String(pid));
-          if (p){ showProduct(p, { store: ctx.store }); }
+          if (p){ showProduct(p, { store: ctx.store, opener: heroBannerImg }); }
         } else if (act === 'external'){
           const url = heroBannerImg.getAttribute('data-url'); if (url) window.open(url,'_blank');
         } else if (act === 'scroll_products'){
@@ -682,8 +682,7 @@
       if (viewBtn){
         const pid = viewBtn.getAttribute('data-view');
         const p = ctx.products.find(x => String(x._id) === String(pid));
-        if (p){
-          showProduct(p, { store: ctx.store });
+        if (p && showProduct(p, { store: ctx.store, opener: viewBtn })){
           const url = new URL(location.href);
           url.searchParams.set('product', p._id);
           history.pushState({ product: p._id }, '', url);
@@ -742,7 +741,7 @@
           const hasOptions = !!(p.optionsEnabled && Array.isArray(p.optionGroups) && p.optionGroups.some(g=>Array.isArray(g.values) && g.values.length));
           if (hasOptions){
             // افتح العرض السريع لاختيار الخيارات قبل الإضافة للسلة
-            showProduct(p, { store: ctx.store, forceOptions: true });
+            showProduct(p, { store: ctx.store, forceOptions: true, opener: addBtn });
           } else {
             addToCart(p, 1);
           }
@@ -970,7 +969,71 @@
         </div>
       </div>`;
 
+    // A cached pre-A1 loader may still serve this newer layout. In that
+    // case keep baseline close behavior, without claiming modal isolation.
+    const a11y = window.ZainBotA11y;
+    const focusApi = a11y && typeof a11y.openDialog === 'function' &&
+      typeof a11y.closeDialog === 'function' ? a11y : null;
+    const dialog = backdrop.querySelector('.product-detail');
+    dialog.setAttribute('role', 'dialog');
+    if (focusApi) dialog.setAttribute('aria-modal', 'true');
+    // Only one product detail owns this ID at a time.
+    const title = dialog.querySelector('.title');
+    title.id = 'storefront-product-dialog-title';
+    dialog.setAttribute('aria-labelledby', title.id);
+    dialog.setAttribute('tabindex', '-1');
+
+    // A programmatic/direct-link opening may not have a clicked trigger.
+    const focusableTriggers = 'a[href], button, input, select, textarea, [tabindex]';
+    const resolveFallbackFocus = () => {
+      const drawerClose = document.querySelector('.cart-drawer-backdrop [data-close]');
+      if (drawerClose && drawerClose.isConnected) return drawerClose;
+      const match = Array.from(document.querySelectorAll('[data-view]'))
+        .find(el => el.getAttribute('data-view') === String(p._id) &&
+          el.matches(focusableTriggers) && !el.disabled && el.getClientRects().length);
+      if (match) return match;
+      const storeApp = document.getElementById('store-app');
+      if (storeApp && !storeApp.hasAttribute('tabindex')) storeApp.setAttribute('tabindex', '-1');
+      return storeApp;
+    };
+    // Outside normal user paths an existing modal can still be open.
+    // Don't stack another product detail or update its history entry.
+    if (document.querySelector('.product-detail-backdrop')) return false;
     document.body.appendChild(backdrop);
+    let updateUrlOnClose = true;
+    let closed = false;
+    const onPop = () => closeDetail(false);
+    const finishClose = () => {
+      if (closed) return;
+      closed = true;
+      window.removeEventListener('popstate', onPop);
+      backdrop.remove();
+      if (updateUrlOnClose) {
+        const url = new URL(location.href);
+        url.searchParams.delete('product');
+        history.pushState({}, '', url);
+      }
+    };
+    window.addEventListener('popstate', onPop);
+    if (focusApi) {
+      try {
+        const requestedOpener = options.opener;
+        const opener = requestedOpener && requestedOpener.isConnected &&
+          requestedOpener.matches(focusableTriggers) ? requestedOpener : resolveFallbackFocus();
+        focusApi.openDialog(dialog, {
+          initialFocus: dialog.querySelector('.close'),
+          opener,
+          fallbackFocus: resolveFallbackFocus,
+          background: Array.from(document.body.children).filter(el => el !== backdrop),
+          onClose: finishClose
+        });
+      } catch (_) {
+        // If setup failed after isolation, let the helper unwind its stack
+        // before removing the backdrop. No history entry was opened yet.
+        closeDetail(false);
+        return false;
+      }
+    }
 
     const mainImg = backdrop.querySelector('.media .main img');
     backdrop.querySelectorAll('.thumbs button').forEach(btn=>{
@@ -983,11 +1046,14 @@
     });
 
     function closeDetail(pop = true){
-      backdrop.remove();
-      if (pop) {
-        const url = new URL(location.href);
-        url.searchParams.delete('product');
-        history.pushState({}, '', url);
+      if (closed) return;
+      updateUrlOnClose = pop;
+      if (focusApi) {
+        try { focusApi.closeDialog(dialog); }
+        catch (_) { /* Keep baseline removal available if focus cleanup fails. */ }
+        finally { finishClose(); }
+      } else {
+        finishClose();
       }
     }
 
@@ -1045,10 +1111,7 @@
         return;
       }
     });
-
-    // دعم الرجوع بزر المتصفح
-    const onPop = () => { try { backdrop.remove(); } catch(_){} window.removeEventListener('popstate', onPop); };
-    window.addEventListener('popstate', onPop);
+    return true;
   }
 
   function render(ctx){
