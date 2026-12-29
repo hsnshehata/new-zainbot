@@ -1605,46 +1605,21 @@
                     </h4>
                     <span id="ideaUnitEconCurrencyBadge" class="badge" style="background:rgba(16, 185, 129, 0.15); color:var(--green); font-size:12px; font-weight:600;">EGP</span>
                   </div>
-                  <p style="font-size:12px; color:var(--text-muted); margin-bottom:16px;" data-i18n="idea_unit_econ_subtitle">
-                    Simulate margins, order volume, and breakeven thresholds. Adjust sliders to test stress levels.
-                  </p>
-
-                  <div class="db-responsive-grid" style="display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:16px;">
-                    <!-- Input 1: Average Order Value (AOV) -->
-                    <div>
-                      <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:6px;">
-                        <span data-i18n="idea_unit_econ_aov">Average Order Value (AOV):</span>
-                        <strong id="ideaCalcValAov" style="color:var(--cyan);">0</strong>
-                      </div>
-                      <input id="ideaCalcRangeAov" type="range" min="10" max="5000" step="5" value="100" class="form-range" style="width:100%;">
-                    </div>
-
-                    <!-- Input 2: Take Rate / Margin % -->
-                    <div>
-                      <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:6px;">
-                        <span data-i18n="idea_unit_econ_margin">Take Rate / Margin %:</span>
-                        <strong id="ideaCalcValMargin" style="color:var(--cyan);">15%</strong>
-                      </div>
-                      <input id="ideaCalcRangeMargin" type="range" min="1" max="100" step="1" value="15" class="form-range" style="width:100%;">
-                    </div>
-
-                    <!-- Input 3: Direct per-order costs -->
-                    <div>
-                      <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:6px;">
-                        <span data-i18n="idea_unit_econ_direct_costs">Direct Per-Order Costs:</span>
-                        <strong id="ideaCalcValDirectCosts" style="color:var(--orange);">0</strong>
-                      </div>
-                      <input id="ideaCalcRangeDirectCosts" type="range" min="0" max="1000" step="1" value="5" class="form-range" style="width:100%;">
-                    </div>
-
-                    <!-- Input 4: Monthly Fixed Costs -->
-                    <div>
-                      <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:6px;">
-                        <span data-i18n="idea_unit_econ_fixed_costs">Monthly Fixed Costs:</span>
-                        <strong id="ideaCalcValFixedCosts" style="color:var(--orange);">0</strong>
-                      </div>
-                      <input id="ideaCalcRangeFixedCosts" type="range" min="500" max="200000" step="500" value="15000" class="form-range" style="width:100%;">
-                    </div>
+                  <p style="font-size:12px;color:var(--text-muted);margin-bottom:8px;" data-i18n="idea_econ_local_subtitle">Local simulation only; the saved report is unchanged. Check which costs your business actually pays.</p>
+                  <p style="font-size:12px;margin-bottom:4px;" data-i18n="idea_econ_report_assumptions">Saved report estimates (basis unconfirmed):</p>
+                  <p id="ideaCalcReportInputs" style="font-size:12px;color:var(--text-muted);margin-bottom:16px;">—</p>
+                  <label for="ideaCalcBasis" style="display:block;font-size:12px;margin-bottom:6px;" data-i18n="idea_econ_basis_label">Calculation basis</label>
+                  <select id="ideaCalcBasis" class="form-control" style="width:100%;margin-bottom:16px;">
+                    <option value="" data-i18n="idea_econ_choose_basis">Choose a calculation basis</option>
+                    <option value="retail" data-i18n="idea_econ_basis_retail">Own-stock retailer (full order value)</option>
+                    <option value="commission" data-i18n="idea_econ_basis_commission">Marketplace/platform (commission)</option>
+                    <option value="grossMargin" data-i18n="idea_econ_basis_gross">Gross margin before extra costs</option>
+                  </select>
+                  <div class="db-responsive-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px;">
+                    <div><label for="ideaCalcRangeAov" style="display:block;font-size:12px;margin-bottom:6px;" data-i18n="idea_unit_econ_aov">Average Order Value (AOV):</label><input id="ideaCalcRangeAov" type="number" inputmode="decimal" min="0.01" step="any" class="form-control" disabled style="width:100%;"></div>
+                    <div id="ideaCalcMarginRow" hidden><label for="ideaCalcRangeMargin" id="ideaCalcMarginLabel" style="display:block;font-size:12px;margin-bottom:6px;">—</label><input id="ideaCalcRangeMargin" type="number" inputmode="decimal" min="0" max="100" step="any" class="form-control" disabled style="width:100%;"></div>
+                    <div><label for="ideaCalcRangeDirectCosts" id="ideaCalcDirectLabel" style="display:block;font-size:12px;margin-bottom:6px;" data-i18n="idea_econ_confirm_costs">Variable costs (choose basis first)</label><input id="ideaCalcRangeDirectCosts" type="number" inputmode="decimal" min="0" step="any" class="form-control" disabled style="width:100%;"></div>
+                    <div><label for="ideaCalcRangeFixedCosts" id="ideaCalcFixedLabel" style="display:block;font-size:12px;margin-bottom:6px;" data-i18n="idea_econ_own_fixed">Monthly fixed costs paid by your business</label><input id="ideaCalcRangeFixedCosts" type="number" inputmode="decimal" min="0" step="any" class="form-control" disabled style="width:100%;"></div>
                   </div>
 
                   <!-- Output Metrics -->
@@ -1666,8 +1641,10 @@
                   <!-- Key Financial Risk Flag -->
                   <div id="ideaCalcFinancialRiskBox" style="font-size:12px; padding:10px 14px; border-radius:6px; background:rgba(239, 68, 68, 0.08); border:1px solid rgba(239, 68, 68, 0.2); color:#fca5a5; display:flex; align-items:center; gap:8px;">
                     <i class="fas fa-triangle-exclamation" style="color:var(--red);"></i>
-                    <span id="ideaCalcFinancialRiskText">—</span>
+                    <span id="ideaCalcFinancialRiskText" role="status">—</span>
                   </div>
+                  <p id="ideaCalcModelRisk" hidden style="font-size:12px;color:var(--text-muted);margin-top:12px;"></p>
+                  <p style="font-size:11px;color:var(--text-muted);margin-top:8px;" data-i18n="idea_econ_daily_basis">Daily estimate uses a 30-day month; amounts rounded to two decimals.</p>
                 </div>
 
                 <!-- Council Critics Breakdown -->
