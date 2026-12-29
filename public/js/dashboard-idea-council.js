@@ -1224,7 +1224,7 @@
         startIdeaPolling(currentIdea.activeRunId);
         }
       } else if (currentIdea.status === 'COMPLETED' || currentIdea.status === 'PARTIAL') {
-        renderIdeaReport(currentIdea);
+        activeIdeaRunId = renderIdeaReport(currentIdea);
         showIdeaView('report');
       }
     } catch (err) {
@@ -1779,7 +1779,7 @@
       } else if (res && res.success && res.data) {
         closeIdeaFollowupModal();
         currentIdea = res.data;
-        renderIdeaReport(currentIdea);
+        activeIdeaRunId = renderIdeaReport(currentIdea);
       } else {
         alert(res?.error || res?.message || t('idea_followup_failed'));
       }
@@ -2095,7 +2095,22 @@
   async function exportIdeaReport(format) {
     if (!currentIdea || !currentIdea._id) return;
     try {
-      const { blob } = await fetchBlob(`/api/idea-council/ideas/${currentIdea._id}/export?format=${format}`, {}, { onUnauthorized: handleUnauthorized });
+      const runs = Array.isArray(currentIdea.runs) ? currentIdea.runs : [];
+      let roundNumber = null;
+      if (runs.length > 1) {
+        const index = runs.findIndex(run => String(run.runId || run._id) === String(activeIdeaRunId));
+        if (index < 0 || !runs[index].finalReport) {
+          alert(t('idea_export_round_unavailable'));
+          return;
+        }
+        roundNumber = Number(runs[index].roundNumber || (index + 1));
+        if (!Number.isSafeInteger(roundNumber) || roundNumber < 1 || roundNumber > 999999999) {
+          alert(t('idea_export_round_unavailable'));
+          return;
+        }
+      }
+      const roundQuery = roundNumber === null ? '' : `&round=${roundNumber}`;
+      const { blob } = await fetchBlob(`/api/idea-council/ideas/${currentIdea._id}/export?format=${format}${roundQuery}`, {}, { onUnauthorized: handleUnauthorized });
       if (format === 'html') {
         const url = window.URL.createObjectURL(blob);
         const printWin = window.open(url, '_blank');
@@ -2105,7 +2120,7 @@
         const a = document.createElement('a');
         a.href = url;
         const filename = (currentIdea.structuredCard?.title || currentIdea.title || 'idea_report')
-          .replace(/[^a-zA-Z0-9_\u0600-\u06FF]/g, '_') + '.md';
+          .replace(/[^a-zA-Z0-9_\u0600-\u06FF]/g, '_') + (roundNumber === null ? '' : '-round-' + roundNumber) + '.md';
         a.download = filename;
         document.body.appendChild(a);
         a.click();
