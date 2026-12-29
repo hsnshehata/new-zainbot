@@ -2219,10 +2219,15 @@
                 <h3 data-i18n="subscription_title"><i class="fas fa-crown" style="color:var(--orange);"></i> Subscription & Upgrade</h3>
                 <p style="font-size:12px; color:var(--text-muted); margin-top:4px;" data-i18n="subscription_desc">Monthly subscriptions with manual activation. Pay with Instapay or cash wallet, then contact the owner on WhatsApp.</p>
               </div>
-              <span class="badge badge-warning" id="currentPlanBadge" data-i18n="subscription_current_free">Free plan</span>
+              <div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
+                <span data-i18n="subscription_current_label">Current plan:</span>
+                <span class="badge badge-warning" id="currentPlanBadge" data-i18n="subscription_current_free">Free plan</span>
+              </div>
             </div>
             <p id="planIntentHint" data-i18n="subscription_intent_hint" style="color:var(--text-muted); font-size:13px; margin-bottom:12px;" hidden>Your selected plan is {plan}. It is not active yet; review the payment instructions before requesting activation.</p>
-            <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr)); gap:8px; margin-bottom:16px;" id="plansGrid">
+            <h4 id="subscriptionSelectionTitle" data-i18n="subscription_selection_title" style="margin-bottom:4px;">Choose a plan for your activation request</h4>
+            <p id="subscriptionSelectionHelp" data-i18n="subscription_selection_help" style="color:var(--text-muted); font-size:13px; margin-bottom:12px;">Prices below are in EGP per month. Selecting a plan does not activate it or charge you.</p>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr)); gap:8px; margin-bottom:16px;" id="plansGrid" role="group" aria-labelledby="subscriptionSelectionTitle" aria-describedby="subscriptionSelectionHelp">
               <button type="button" class="btn btn-secondary btn-sm plan-pick" data-tier="free" data-i18n="subscription_plan_free">Free • 0</button>
               <button type="button" class="btn btn-secondary btn-sm plan-pick" data-tier="growth_1k" data-i18n="subscription_plan_growth1">Growth Starter • 199</button>
               <button type="button" class="btn btn-secondary btn-sm plan-pick" data-tier="growth_10k" data-i18n="subscription_plan_growth2">Growth Plus • 499</button>
