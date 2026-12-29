@@ -682,3 +682,205 @@ test('focus escaping to the background is pulled back into the top dialog', () =
     restore();
   }
 });
+
+test('optional fallbackFocus restores a connected storefront target when opener disappears', () => {
+  const { api, doc, restore } = install();
+  try {
+    const trigger = button();
+    const fallback = new FakeElement('main', { tabindex: '-1' });
+    doc.body.appendChild(trigger);
+    doc.body.appendChild(fallback);
+    trigger.focus();
+    const dlg = dialogWith(button());
+    api.openDialog(dlg, { opener: trigger, fallbackFocus: () => fallback, background: [fallback] });
+    assert.equal(fallback.inert, true);
+    trigger.remove();
+    api.closeDialog(dlg);
+    assert.equal(fallback.inert, false);
+    assert.equal(doc.activeElement, fallback);
+  } finally {
+    restore();
+  }
+});
+
+test('fallbackFocus is not called if an opener still receives focus, nor while another modal owns focus', () => {
+  const { api, doc, restore } = install();
+  try {
+    const trigger = button();
+    doc.body.appendChild(trigger);
+    trigger.focus();
+    let fallbackCalls = 0;
+    const fallbackFocus = () => { fallbackCalls++; return doc.body; };
+    const firstButton = button();
+    const first = dialogWith(firstButton);
+    const second = dialogWith(button());
+    api.openDialog(first, { opener: trigger, fallbackFocus });
+    api.openDialog(second, { opener: firstButton, fallbackFocus });
+    api.closeDialog(second);
+    assert.equal(doc.activeElement, firstButton);
+    assert.equal(fallbackCalls, 0);
+    api.closeDialog(first);
+    assert.equal(doc.activeElement, trigger);
+    assert.equal(fallbackCalls, 0);
+  } finally {
+    restore();
+  }
+});
+
+test('storefront loader installs the shared focus primitive before all layouts', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'public/js/store-landing.js'), 'utf8');
+  assert.ok(source.indexOf("loadScript('/js/ui-accessibility.js?") > -1);
+  assert.ok(source.indexOf("loadScript('/js/ui-accessibility.js?") < source.indexOf('loadScript(assets.js)'));
+  assert.equal((source.match(/js: '\/js\/layout[123]\.js\?v=20261229-storefront-focus'/g) || []).length, 4);
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public/landing.html'), 'utf8');
+  assert.match(html, /store-landing\.js\?v=20261229-storefront-focus/);
+});
+
+for (const name of ['layout1', 'layout2', 'layout3']) {
+  test(name + ' routes product modal opening and all close paths through the shared focus stack', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'public/js', name + '.js'), 'utf8');
+    const modal = source.slice(source.indexOf('function showProduct('), source.indexOf('function render(ctx)'));
+    assert.match(source, /if \(p && showProduct\(p, \{ store: ctx\.store, opener: viewBtn \}\)\)\{/);
+    assert.match(source, /forceOptions: true, opener: addBtn/);
+    assert.match(modal, /dialog\.setAttribute\('role', 'dialog'\)/);
+    assert.match(modal, /dialog\.setAttribute\('aria-modal', 'true'\)/);
+    assert.match(modal, /dialog\.setAttribute\('aria-labelledby', title\.id\)/);
+    assert.match(modal, /focusApi\.openDialog\(dialog/);
+    assert.match(modal, /if \(focusApi\) dialog\.setAttribute\('aria-modal', 'true'\)/);
+    assert.match(modal, /initialFocus: dialog\.querySelector\('\.close'\)/);
+    assert.match(modal, /fallbackFocus: resolveFallbackFocus/);
+    assert.match(modal, /const onPop = \(\) => closeDetail\(false\)/);
+    assert.match(modal, /window\.removeEventListener\('popstate', onPop\)/);
+    assert.match(modal, /function closeDetail\(pop = true\)\{\s*if \(closed\) return;\s*updateUrlOnClose = pop;\s*if \(focusApi\)/);
+    assert.match(modal, /focusApi\.closeDialog\(dialog\)/);
+    assert.match(modal, /onClose: finishClose/);
+    assert.equal((modal.match(/backdrop\.remove\(\)/g) || []).length, 1, 'only finishClose may remove a product backdrop');
+    assert.match(modal, /closeDetail\(false\);\s*e\.preventDefault\(\)/);
+  });
+}
+
+/* Execute the real showProduct bodies with a minimal synthetic DOM. No
+ * browser, network, cart writes, orders, customer records or public stores. */
+function storefrontModalFixture(name, focusApi) {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'public/js', name + '.js'), 'utf8');
+  const code = source.slice(source.indexOf('function showProduct('), source.indexOf('function render(ctx)'));
+  const localTarget = () => ({
+    attrs: new Map(), handlers: new Map(), isConnected: true,
+    setAttribute(k, v) { this.attrs.set(k, v); },
+    getAttribute(k) { return this.attrs.get(k) ?? null; },
+    hasAttribute(k) { return this.attrs.has(k); },
+    addEventListener(k, fn) { this.handlers.set(k, fn); },
+  });
+  const storeApp = localTarget();
+  const body = { children: [storeApp], appendChild(el) {
+    this.children.push(el);
+    el.isConnected = true;
+  }};
+  let openedBackdrop = null;
+  const document = {
+    body,
+    querySelector(selector) {
+      if (selector === '.product-detail-backdrop') return body.children.find(el => el.dialog && el.isConnected) || null;
+      return null;
+    },
+    querySelectorAll() { return []; },
+    getElementById() { return storeApp; },
+    createElement() {
+      const title = localTarget(), close = localTarget(), back = localTarget(), main = localTarget();
+      const dialog = localTarget();
+      dialog.querySelector = selector => selector === '.title' ? title : close;
+      const backdrop = localTarget();
+      backdrop.dialog = dialog;
+      backdrop.close = close;
+      backdrop.isConnected = false;
+      backdrop.querySelector = selector => ({
+        '.product-detail': dialog, '.close': close, '[data-close]': back, '.media .main img': main
+      }[selector]);
+      backdrop.querySelectorAll = () => [];
+      backdrop.remove = () => {
+        body.children = body.children.filter(el => el !== backdrop);
+        backdrop.isConnected = false;
+      };
+      openedBackdrop = backdrop;
+      return backdrop;
+    },
+  };
+  const listeners = new Set();
+  const window = {
+    ZainBotA11y: focusApi,
+    addEventListener(event, fn) { if (event === 'popstate') listeners.add(fn); },
+    removeEventListener(event, fn) { if (event === 'popstate') listeners.delete(fn); },
+  };
+  const history = { writes: [], pushState(state, unused, url) { this.writes.push(url.toString()); }};
+  const location = { href: 'https://example.test/store/qa/landing?other=keep&product=p1' };
+  const safe = { esc: v => String(v ?? ''), img: v => v || '', outOfStock: () => false };
+  const create = new Function('document', 'window', 'history', 'location', 'URL', 'S', 'STORE_REF',
+    'isFavorite', code + '\nreturn showProduct;');
+  const showProduct = create(document, window, history, location, URL, safe,
+    { adminConfig: { enableCart: false } }, () => false);
+  const open = () => showProduct({ _id: 'p1', productName: 'Synthetic', price: 10, stock: 5 });
+  return { open, current: () => openedBackdrop, listeners, history, body };
+}
+
+for (const name of ['layout1', 'layout2', 'layout3']) {
+  test(name + ' survives a missing or partial focus helper with baseline close and pop cleanup', () => {
+    for (const focusApi of [undefined, { openDialog() { assert.fail('partial API must not be invoked'); } }]) {
+      const f = storefrontModalFixture(name, focusApi);
+      assert.equal(f.open(), true);
+      const modal = f.current();
+      assert.equal(modal.dialog.getAttribute('role'), 'dialog');
+      assert.equal(modal.dialog.getAttribute('aria-modal'), null);
+      assert.equal(f.listeners.size, 1);
+      const close = modal.close.handlers.get('click');
+      close(); close();
+      assert.equal(modal.isConnected, false);
+      assert.equal(f.listeners.size, 0);
+      assert.deepEqual(f.history.writes, ['https://example.test/store/qa/landing?other=keep']);
+      assert.equal(f.open(), true);
+      for (const pop of [...f.listeners]) pop();
+      assert.equal(f.current().isConnected, false);
+      assert.equal(f.listeners.size, 0);
+      assert.equal(f.history.writes.length, 1, 'popstate must not push');
+    }
+  });
+
+  test(name + ' delegates complete helper ownership once, then safely closes and restores URL policy', () => {
+    let registered = null;
+    let openCalls = 0;
+    let closeCalls = 0;
+    const focusApi = {
+      openDialog(el, options) { openCalls++; registered = { el, options }; },
+      closeDialog(el) { closeCalls++; assert.equal(el, registered.el); registered.options.onClose(); },
+    };
+    const f = storefrontModalFixture(name, focusApi);
+    assert.equal(f.open(), true);
+    const opened = f.current();
+    assert.equal(opened.dialog.getAttribute('aria-modal'), 'true');
+    assert.equal(registered.options.initialFocus, opened.close);
+    assert.equal(registered.options.background.length, 1);
+    assert.equal(f.open(), false, 'an existing product modal must not be stacked');
+    assert.equal(openCalls, 1);
+    assert.equal(f.listeners.size, 1);
+    opened.close.handlers.get('click')();
+    assert.equal(opened.isConnected, false);
+    assert.equal(closeCalls, 1);
+    assert.equal(f.listeners.size, 0);
+    assert.deepEqual(f.history.writes, ['https://example.test/store/qa/landing?other=keep']);
+  });
+
+  test(name + ' unwinds partial focus setup on open failure without adding history', () => {
+    let registered = null;
+    let closeCalls = 0;
+    const focusApi = {
+      openDialog(el, options) { registered = options; throw new Error('synthetic setup failure'); },
+      closeDialog() { closeCalls++; registered?.onClose(); },
+    };
+    const f = storefrontModalFixture(name, focusApi);
+    assert.equal(f.open(), false);
+    assert.equal(closeCalls, 1);
+    assert.equal(f.current().isConnected, false);
+    assert.equal(f.listeners.size, 0);
+    assert.equal(f.history.writes.length, 0);
+    assert.equal(f.body.children.length, 1);
+  });
+}
