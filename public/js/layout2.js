@@ -98,6 +98,8 @@
     if (document.querySelector('.fab-cart')) return;
     const fab = document.createElement('button');
     fab.className = 'fab fab-cart';
+    fab.type = 'button';
+    fab.setAttribute('aria-label', 'السلة');
     fab.innerHTML = `<i class="fa-solid fa-cart-shopping"></i><span class="badge" style="display:none">0</span>`;
     fab.addEventListener('click', openCartDrawer);
     document.body.appendChild(fab);
@@ -426,8 +428,8 @@
             <i class="fa-solid fa-magnifying-glass"></i>
             <input type="search" placeholder="ابحث عن منتج..." aria-label="بحث" />
           </div>
-          <div class="icon favs" title="المفضلة"><i class="fa-regular fa-heart"></i><span class="badge" style="display:none">0</span></div>
-          ${store?.adminConfig?.enableCart?`<div class="icon cart" title="السلة"><i class="fa-solid fa-cart-shopping"></i><span class="badge" style="display:none">0</span></div>`:''}
+          <button type="button" class="icon favs" title="المفضلة" aria-label="المفضلة" aria-pressed="${UI_STATE.showFavs}"><i class="fa-regular fa-heart" aria-hidden="true"></i><span class="badge" style="display:none">0</span></button>
+          ${store?.adminConfig?.enableCart?`<button type="button" class="icon cart" title="السلة" aria-label="السلة"><i class="fa-solid fa-cart-shopping" aria-hidden="true"></i><span class="badge" style="display:none">0</span></button>`:''}
         </div>
       </div>
     </header>`;
@@ -621,7 +623,6 @@
       favsIcon.addEventListener('click', ()=>{
         UI_STATE.showFavs = !UI_STATE.showFavs;
         UI_STATE.page = 1;
-        favsIcon.classList.toggle('active', UI_STATE.showFavs);
         applyFilters(root, ctx);
       });
     }
@@ -673,6 +674,11 @@
   }
 
   function applyFilters(root, ctx){
+    const favToggle = root.querySelector('.icons .favs');
+    if (favToggle){
+      favToggle.classList.toggle('active', UI_STATE.showFavs);
+      favToggle.setAttribute('aria-pressed', String(UI_STATE.showFavs));
+    }
     const grid = root.querySelector('#products .featured-grid'); if (!grid) return;
     const title = root.querySelector('#products .section-title');
     const favs = readFavs();
