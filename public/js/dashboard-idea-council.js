@@ -289,7 +289,7 @@
     }
   }
 
-  function renderIdeaReport(idea, selectedRunId = null, usage = null, prevActiveRunId = null) {
+  function renderIdeaReport(idea, selectedRunId = null, usage = null, prevActiveRunId = null, preserveSimulation = false) {
     // Resolve completed runs history
     const runs = Array.isArray(idea.runs) && idea.runs.length > 0 ? idea.runs : (idea.latestRun ? [idea.latestRun] : []);
 
@@ -432,7 +432,7 @@
     });
 
     const agents = currentRun?.agents || idea.agents || idea.latestRun?.agents || [];
-    renderUnitEconomics(r.unitEconomics);
+    renderUnitEconomics(r.unitEconomics, JSON.stringify([idea._id || idea.id || null, activeRunId]), preserveSimulation);
     renderCriticsBreakdown(agents);
 
     const truthItems = currentRun?.truthBoard || idea.truthBoardItems || r.truthBoardItems || [];
@@ -689,130 +689,52 @@
     container.innerHTML = cardsHtml;
   }
 
-  function updateUnitEconomicsDisplay(currency = 'EGP') {
-    const aovInput = document.getElementById('ideaCalcRangeAov');
-    const marginInput = document.getElementById('ideaCalcRangeMargin');
-    const directInput = document.getElementById('ideaCalcRangeDirectCosts');
-    const fixedInput = document.getElementById('ideaCalcRangeFixedCosts');
-
-    if (!aovInput || !marginInput || !directInput || !fixedInput) return;
-
-    const aov = parseFloat(aovInput.value) || 0;
-    const marginPct = parseFloat(marginInput.value) || 0;
-    const directCosts = parseFloat(directInput.value) || 0;
-    const fixedCosts = parseFloat(fixedInput.value) || 0;
-
-    const valAov = document.getElementById('ideaCalcValAov');
-    const valMargin = document.getElementById('ideaCalcValMargin');
-    const valDirect = document.getElementById('ideaCalcValDirectCosts');
-    const valFixed = document.getElementById('ideaCalcValFixedCosts');
-
-    if (valAov) valAov.textContent = `${aov} ${currency}`;
-    if (valMargin) valMargin.textContent = `${marginPct}%`;
-    if (valDirect) valDirect.textContent = `${directCosts} ${currency}`;
-    if (valFixed) valFixed.textContent = `${fixedCosts.toLocaleString()} ${currency}`;
-
-    const grossMarginPerUnit = aov * (marginPct / 100);
-    const netContributionPerUnit = grossMarginPerUnit - directCosts;
-
-    const netEl = document.getElementById('ideaCalcNetContribution');
-    const beEl = document.getElementById('ideaCalcBreakevenOrders');
-    const dailyEl = document.getElementById('ideaCalcDailyOrders');
-    const riskBox = document.getElementById('ideaCalcFinancialRiskBox');
-    const riskText = document.getElementById('ideaCalcFinancialRiskText');
-
-    if (netEl) {
-      netEl.textContent = `${netContributionPerUnit >= 0 ? '+' : ''}${netContributionPerUnit.toFixed(1)} ${currency}`;
-      netEl.style.color = netContributionPerUnit > 0 ? 'var(--green)' : 'var(--red)';
-    }
-
-    if (netContributionPerUnit <= 0) {
-      if (beEl) {
-        beEl.textContent = '∞';
-        beEl.style.color = 'var(--red)';
-      }
-      if (dailyEl) {
-        dailyEl.textContent = '—';
-        dailyEl.style.color = 'var(--red)';
-      }
-      if (riskBox && riskText) {
-        riskBox.style.display = 'flex';
-        riskBox.style.background = 'rgba(239, 68, 68, 0.12)';
-        riskBox.style.borderColor = 'rgba(239, 68, 68, 0.4)';
-        riskText.textContent = t('idea_econ_critical');
-      }
-    } else {
-      const monthlyOrders = Math.ceil(fixedCosts / netContributionPerUnit);
-      const dailyOrders = Math.ceil(monthlyOrders / 30);
-
-      if (beEl) {
-        beEl.textContent = `${monthlyOrders.toLocaleString()} ${t('idea_unit_orders_mo')}`;
-        beEl.style.color = 'var(--cyan)';
-      }
-      if (dailyEl) {
-        dailyEl.textContent = `${dailyOrders.toLocaleString()} ${t('idea_unit_orders_day')}`;
-        dailyEl.style.color = 'var(--purple-light)';
-      }
-
-      if (riskBox && riskText) {
-        if (dailyOrders > 250) {
-          riskBox.style.display = 'flex';
-          riskBox.style.background = 'rgba(245, 158, 11, 0.12)';
-          riskBox.style.borderColor = 'rgba(245, 158, 11, 0.4)';
-          riskText.style.color = '#fca5a5';
-          riskText.textContent = t('idea_econ_hurdle').split('{n}').join(dailyOrders);
-        } else {
-          riskBox.style.display = 'flex';
-          riskBox.style.background = 'rgba(16, 185, 129, 0.08)';
-          riskBox.style.borderColor = 'rgba(16, 185, 129, 0.3)';
-          riskText.style.color = 'var(--green)';
-          riskText.textContent = t('idea_unit_econ_risk_none', 'Healthy margin profile at current parameters.');
-        }
-      }
-    }
+  function calculateIdeaUnitEconomics({ basis, aov, ratePct, variableCosts, fixedCosts } = {}) {
+    if (!['retail','commission','grossMargin'].includes(basis)) return {state:'unconfirmed'};
+    const read=v=>(typeof v==='number'||(typeof v==='string'&&v.trim()!==''))?Number(v):NaN;
+    const price=read(aov), costs=read(variableCosts), fixed=read(fixedCosts), rate=read(ratePct);
+    if (![price,costs,fixed].every(v=>Number.isFinite(v)&&v>=0)||price<=0||(basis!=='retail'&&(!Number.isFinite(rate)||rate<0||rate>100))) return {state:'invalid'};
+    const minor=n=>Math.round((n+Number.EPSILON)*100);
+    const p=minor(price), c=minor(costs), f=minor(fixed), g=basis==='retail'?p:Math.round(p*rate/100), n=g-c;
+    if (![p,c,f,g,n].every(Number.isSafeInteger)||p<=0) return {state:'invalid'};
+    const contribution=n/100;
+    if(n===0&&f===0)return {state:'zeroProfitOnly',contribution,monthlyOrders:0,dailyOrders:0};
+    if(n<=0)return {state:'noBreakEven',contribution,monthlyOrders:null,dailyOrders:null};
+    const monthlyOrders=Math.ceil(f/n);
+    return {state:'ready',contribution,monthlyOrders,dailyOrders:Math.ceil(monthlyOrders/30)};
   }
-
-  function renderUnitEconomics(ueData = null) {
-    const card = document.getElementById('ideaUnitEconomicsCard');
-    if (!card) return;
-
-    const currency = ueData?.currency || 'EGP';
-    const badge = document.getElementById('ideaUnitEconCurrencyBadge');
-    if (badge) badge.textContent = currency;
-
-    const aovInput = document.getElementById('ideaCalcRangeAov');
-    const marginInput = document.getElementById('ideaCalcRangeMargin');
-    const directInput = document.getElementById('ideaCalcRangeDirectCosts');
-    const fixedInput = document.getElementById('ideaCalcRangeFixedCosts');
-
-    if (aovInput && typeof ueData?.averageOrderValue === 'number' && ueData.averageOrderValue > 0) aovInput.value = ueData.averageOrderValue;
-    if (marginInput && typeof ueData?.takeRatePercent === 'number' && ueData.takeRatePercent > 0) marginInput.value = ueData.takeRatePercent;
-    if (directInput && typeof ueData?.directCostsPerUnit === 'number') directInput.value = ueData.directCostsPerUnit;
-    if (fixedInput && typeof ueData?.estimatedMonthlyFixedCosts === 'number' && ueData.estimatedMonthlyFixedCosts > 0) fixedInput.value = ueData.estimatedMonthlyFixedCosts;
-
+  let lastEconomicsKey = null;
+  function updateUnitEconomicsDisplay(currency = 'EGP') {
+    const el = id => document.getElementById(id);
+    const basisEl = el('ideaCalcBasis');
+    const aovInput = el('ideaCalcRangeAov'), marginInput = el('ideaCalcRangeMargin'), directInput = el('ideaCalcRangeDirectCosts'), fixedInput = el('ideaCalcRangeFixedCosts');
+    if (![basisEl,aovInput,marginInput,directInput,fixedInput].every(Boolean)) return;
+    const basis=basisEl.value, isRetail=basis==='retail', isCommission=basis==='commission', isMargin=basis==='grossMargin', confirmed=isRetail||isCommission||isMargin;
+    const marginRow=el('ideaCalcMarginRow'); if(marginRow) marginRow.hidden=!confirmed||isRetail;
+    const marginLabel=el('ideaCalcMarginLabel'); if(marginLabel) marginLabel.textContent=t(isCommission?'idea_econ_commission_rate':'idea_econ_gross_margin');
+    const directLabel=el('ideaCalcDirectLabel'); if(directLabel) directLabel.textContent=t(isRetail?'idea_econ_retail_costs':isCommission?'idea_econ_platform_costs':isMargin?'idea_econ_extra_costs':'idea_econ_confirm_costs');
+    const fixedLabel=el('ideaCalcFixedLabel'); if(fixedLabel) fixedLabel.textContent=t('idea_econ_own_fixed');
+    [aovInput,directInput,fixedInput].forEach(input=>{input.disabled=!confirmed;}); marginInput.disabled=!confirmed||isRetail;
+    const result=calculateIdeaUnitEconomics({basis,aov:aovInput.value,ratePct:marginInput.value,variableCosts:directInput.value,fixedCosts:fixedInput.value});
+    const netEl=el('ideaCalcNetContribution'), beEl=el('ideaCalcBreakevenOrders'), dailyEl=el('ideaCalcDailyOrders'), riskBox=el('ideaCalcFinancialRiskBox'), riskText=el('ideaCalcFinancialRiskText');
+    [netEl,beEl,dailyEl].forEach(node=>{if(node){node.textContent='—';node.style.color='var(--text-muted)';}});
+    if((result.state==='ready'||result.state==='noBreakEven'||result.state==='zeroProfitOnly')&&netEl){netEl.textContent=(result.contribution>=0?'+':'')+result.contribution.toFixed(2)+' '+currency;netEl.style.color=result.contribution>0?'var(--green)':result.state==='zeroProfitOnly'?'var(--text-muted)':'var(--red)';}
+    if(result.state==='ready'||result.state==='zeroProfitOnly'){
+      if(beEl){beEl.textContent=result.monthlyOrders.toLocaleString()+' '+t('idea_unit_orders_mo');beEl.style.color='var(--cyan)';}
+      if(dailyEl){dailyEl.textContent=result.dailyOrders.toLocaleString()+' '+t('idea_unit_orders_day');dailyEl.style.color='var(--purple-light)';}
+    }else if(result.state==='noBreakEven'&&beEl){beEl.textContent=t('idea_econ_no_break_even');beEl.style.color='var(--red)';}
+    if(riskBox&&riskText){riskBox.style.display='flex';riskBox.style.background=result.state==='noBreakEven'?'rgba(239,68,68,0.12)':'rgba(148,163,184,0.08)';riskBox.style.borderColor=result.state==='noBreakEven'?'rgba(239,68,68,0.4)':'rgba(148,163,184,0.3)';riskText.style.color=result.state==='noBreakEven'?'var(--red)':'var(--text-muted)';riskText.textContent=t({unconfirmed:'idea_econ_basis_required',invalid:'idea_econ_inputs_required',noBreakEven:'idea_econ_nonpositive',zeroProfitOnly:'idea_econ_zero_profit_only',ready:'idea_econ_simulated'}[result.state]);}
+  }
+  function renderUnitEconomics(ueData=null,simulationKey=null,preserveSimulation=false){
+    const el=id=>document.getElementById(id), card=el('ideaUnitEconomicsCard'); if(!card)return;
+    const currency=ueData?.currency||'EGP',badge=el('ideaUnitEconCurrencyBadge'); if(badge)badge.textContent=currency;
+    const ids=['ideaCalcRangeAov','ideaCalcRangeMargin','ideaCalcRangeDirectCosts','ideaCalcRangeFixedCosts'],basisEl=el('ideaCalcBasis');
+    const clear=()=>ids.forEach(id=>{const input=el(id);if(input)input.value='';});
+    if(!preserveSimulation||!simulationKey||simulationKey!==lastEconomicsKey){if(basisEl)basisEl.value='';clear();} lastEconomicsKey=simulationKey;
+    const saved=el('ideaCalcReportInputs');if(saved){const fmt=v=>typeof v==='number'&&Number.isFinite(v)?String(v):'—';saved.textContent=ueData?[t('idea_econ_report_aov')+': '+fmt(ueData.averageOrderValue)+' '+currency,t('idea_econ_report_rate')+': '+fmt(ueData.takeRatePercent)+'%',t('idea_econ_report_costs')+': '+fmt(ueData.directCostsPerUnit)+' '+currency,t('idea_unit_econ_fixed_costs')+' '+fmt(ueData.estimatedMonthlyFixedCosts)+' '+currency].join(' · '):t('idea_econ_report_no_values');}
+    const modelRisk=el('ideaCalcModelRisk');if(modelRisk){modelRisk.hidden=!ueData?.keyFinancialRisk;modelRisk.textContent=ueData?.keyFinancialRisk?t('idea_econ_report_risk')+': '+ueData.keyFinancialRisk:'';}
     updateUnitEconomicsDisplay(currency);
-
-    if (!card.dataset.eventsBound) {
-      card.dataset.eventsBound = 'true';
-      ['ideaCalcRangeAov', 'ideaCalcRangeMargin', 'ideaCalcRangeDirectCosts', 'ideaCalcRangeFixedCosts'].forEach(id => {
-        const input = document.getElementById(id);
-        if (input) {
-          input.addEventListener('input', () => {
-            const currentCurrency = document.getElementById('ideaUnitEconCurrencyBadge')?.textContent || 'EGP';
-            updateUnitEconomicsDisplay(currentCurrency);
-          });
-        }
-      });
-    }
-
-    if (ueData?.keyFinancialRisk) {
-      const riskText = document.getElementById('ideaCalcFinancialRiskText');
-      const riskBox = document.getElementById('ideaCalcFinancialRiskBox');
-      if (riskText && riskBox) {
-        riskBox.style.display = 'flex';
-        riskText.textContent = ueData.keyFinancialRisk;
-      }
-    }
+    if(!card.dataset.eventsBound){card.dataset.eventsBound='true';if(basisEl)basisEl.addEventListener('change',()=>{['ideaCalcRangeMargin','ideaCalcRangeDirectCosts','ideaCalcRangeFixedCosts'].forEach(id=>{const input=el(id);if(input)input.value='';});updateUnitEconomicsDisplay(el('ideaUnitEconCurrencyBadge')?.textContent||'EGP');});ids.forEach(id=>{const input=el(id);if(input)input.addEventListener('input',()=>updateUnitEconomicsDisplay(el('ideaUnitEconCurrencyBadge')?.textContent||'EGP'));});}
   }
 
   function renderRoundsComparison(runA, runB) {
@@ -2175,7 +2097,7 @@
     // repaints from the last loaded page. False = nothing cached to paint.
     function refreshLanguage() {
       if (currentView === 'report' && currentIdea) {
-        activeIdeaRunId = renderIdeaReport(currentIdea, activeIdeaRunId, ideaUsageData, activeIdeaRunId);
+        activeIdeaRunId = renderIdeaReport(currentIdea, activeIdeaRunId, ideaUsageData, activeIdeaRunId, true);
         return true;
       }
       if (currentView === 'list' && Array.isArray(lastIdeas)) {
