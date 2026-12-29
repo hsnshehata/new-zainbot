@@ -1158,6 +1158,8 @@
   // pre-save) share one in-flight request instead of persisting duplicate
   // drafts. Drafts stay in the form on every failure path.
   let ideaSaveFlight = null;
+  let ideaSaveStatusVersion = 0;
+  let ideaLastConfirmedDraftSnapshot = null;
   async function saveIdeaDraft(silent = false) {
     if (ideaSaveFlight) return ideaSaveFlight;
     ideaSaveFlight = saveIdeaDraftOnce(silent);
@@ -1168,66 +1170,74 @@
     }
   }
 
-  async function saveIdeaDraftOnce(silent = false) {
+  function readIdeaDraftPayload() {
     const rawEl = document.getElementById('ideaRawText');
     const mktEl = document.getElementById('ideaTargetMarket');
     const audEl = document.getElementById('ideaTargetAudience');
     const conEl = document.getElementById('ideaPrimaryConcern');
     const langEl = document.getElementById('ideaOutputLang');
-    const statusEl = document.getElementById('ideaAutoSaveStatus');
-
     const rawText = rawEl ? rawEl.value.trim() : '';
-    const targetMarket = mktEl ? mktEl.value.trim() : '';
-    const targetAudience = audEl ? audEl.value.trim() : '';
-    const primaryConcern = conEl ? conEl.value.trim() : '';
     const reportLanguage = langEl ? langEl.value : 'ar';
+    return {
+      rawText,
+      originalText: rawText,
+      targetMarket: mktEl ? mktEl.value.trim() : '',
+      targetAudience: audEl ? audEl.value.trim() : '',
+      primaryConcern: conEl ? conEl.value.trim() : '',
+      reportLanguage,
+      outputLanguage: reportLanguage
+    };
+  }
 
-    if (rawText.length < 100) {
+  async function saveIdeaDraftOnce(silent = false) {
+    const statusEl = document.getElementById('ideaAutoSaveStatus');
+    const payload = readIdeaDraftPayload();
+
+    if (payload.rawText.length < 100) {
       if (!silent) {
         alert(t('idea_desc_min_length'));
       }
       return null;
     }
 
+    const statusVersion = ++ideaSaveStatusVersion;
     if (statusEl) statusEl.textContent = t('idea_msg_saving');
 
-    const payload = {
-      rawText,
-      originalText: rawText,
-      targetMarket,
-      targetAudience,
-      primaryConcern,
-      reportLanguage,
-      outputLanguage: reportLanguage
-    };
-
+    const submittedPayload = JSON.stringify(payload);
     try {
       let res;
       const curId = currentIdea?._id || currentIdea?.id;
       if (curId) {
         res = await requestJson(`/api/idea-council/draft/${curId}`, {
           method: 'PUT',
-          body: JSON.stringify(payload)
+          body: submittedPayload
         }, { operation: 'mutation', onUnauthorized: handleUnauthorized });
       } else {
         res = await requestJson('/api/idea-council/draft', {
           method: 'POST',
-          body: JSON.stringify(payload)
+          body: submittedPayload
         }, { operation: 'mutation', onUnauthorized: handleUnauthorized });
       }
 
-      if (res && res.success && res.data) {
+      if (res && res.success && (res.data?._id || res.data?.id)) {
         currentIdea = res.data;
+        ideaLastConfirmedDraftSnapshot = { id: res.data._id || res.data.id, payload: submittedPayload };
         if (statusEl) {
-          statusEl.textContent = t('idea_msg_saved');
-          setTimeout(() => { if (statusEl) statusEl.textContent = ''; }, 3000);
+          if (submittedPayload !== JSON.stringify(readIdeaDraftPayload())) {
+            statusEl.textContent = t('idea_msg_draft_changed');
+          } else {
+            statusEl.textContent = t('idea_msg_saved');
+            setTimeout(() => {
+              if (statusVersion === ideaSaveStatusVersion) statusEl.textContent = '';
+            }, 3000);
+          }
         }
         return currentIdea;
       }
     } catch (err) {
       console.error('Failed to save idea draft:', err);
-      if (statusEl) statusEl.textContent = '';
     }
+    if (statusEl) statusEl.textContent = t('idea_msg_save_unconfirmed');
     return null;
   }
 
@@ -1271,14 +1281,24 @@
       btn.innerHTML = `<i class="fas fa-spinner fa-spin"></i> ${t('idea_btn_structuring')}`;
     }
 
-    let activeId = currentIdea?._id || currentIdea?.id || null;
+    let activeId = null;
     try {
+      const saved = await saveIdeaDraft(true);
+      activeId = saved?._id || saved?.id || null;
       if (!activeId) {
-        const saved = await saveIdeaDraft(true);
-        if (!saved) return;
-        activeId = currentIdea?._id || currentIdea?.id || null;
-      } else {
-        await saveIdeaDraft(true);
+        alert(t('idea_msg_save_unconfirmed'));
+        return;
+      }
+
+      // A concurrent autosave may have persisted an older snapshot while
+      // the user was editing. Do not structure that stale draft or retry.
+      if (ideaLastConfirmedDraftSnapshot?.id !== activeId ||
+          ideaLastConfirmedDraftSnapshot.payload !== JSON.stringify(readIdeaDraftPayload())) {
+        ++ideaSaveStatusVersion;
+        const statusEl = document.getElementById('ideaAutoSaveStatus');
+        if (statusEl) statusEl.textContent = t('idea_msg_draft_changed');
+        alert(t('idea_msg_draft_changed'));
+        return;
       }
 
       const res = await requestJson(`/api/idea-council/ideas/${activeId}/structure`, {

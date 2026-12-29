@@ -1181,3 +1181,162 @@ test('calculator distinguishes zero contribution with zero fixed costs from loss
   assert.equal(el('ideaCalcDailyOrders').textContent,'0 idea_unit_orders_day');
   assert.equal(el('ideaCalcFinancialRiskText').textContent,'idea_econ_simulated');
 });
+
+test('45C new draft refusal displays unconfirmed status and preserves inputs', async () => {
+  const doc = makeDocument();
+  const { council, req } = makeCouncilFull(doc, { routes: { 'POST /api/idea-council/draft': { success: false } } });
+  seedDraftInputs(doc);
+  const raw = doc.getElementById('ideaRawText').value;
+  assert.equal(await council.saveIdeaDraft(false), null);
+  assert.equal(doc.getElementById('ideaAutoSaveStatus').textContent, 'idea_msg_save_unconfirmed');
+  assert.equal(doc.getElementById('ideaRawText').value, raw);
+  assert.equal(req.calls.length, 1);
+});
+
+test('45C thrown draft failure is visible without an automatic retry', async () => {
+  const doc = makeDocument();
+  const { council, req } = makeCouncilFull(doc, { routes: { 'POST /api/idea-council/draft': new Error('fixture timeout') } });
+  seedDraftInputs(doc);
+  assert.equal(await council.saveIdeaDraft(true), null);
+  assert.equal(doc.getElementById('ideaAutoSaveStatus').textContent, 'idea_msg_save_unconfirmed');
+  assert.equal(req.calls.length, 1);
+});
+
+test('45C structure stops and explains a rejected new draft pre-save', async () => {
+  const doc = makeDocument(), alerts = [];
+  const old = globalThis.alert; globalThis.alert = msg => alerts.push(msg);
+  try {
+    const { council, req } = makeCouncilFull(doc, { routes: { 'POST /api/idea-council/draft': { success: false } } });
+    seedDraftInputs(doc);
+    const button = doc.getElementById('ideaSubmitStructureBtn'); button.innerHTML = 'Original';
+    await council.handleIdeaStructureSubmit({ preventDefault() {} });
+    assert.equal(req.calls.length, 1);
+    assert.deepEqual(alerts, ['idea_msg_save_unconfirmed']);
+    assert.equal(button.disabled, false);
+    assert.equal(button.innerHTML, 'Original');
+  } finally { globalThis.alert = old; }
+});
+
+test('45C structure never uses stale existing draft when latest pre-save fails', async () => {
+  const doc = makeDocument(), alerts = [];
+  const old = globalThis.alert; globalThis.alert = msg => alerts.push(msg);
+  try {
+    const { council, req } = makeCouncilFull(doc, { routes: {
+      'GET /api/idea-council/ideas/idea-1': { success: true, data: DRAFT_IDEA },
+      'PUT /api/idea-council/draft/idea-1': { success: false },
+    } });
+    await council.openIdea('idea-1');
+    seedDraftInputs(doc, 'y'.repeat(150));
+    await council.handleIdeaStructureSubmit({ preventDefault() {} });
+    assert.deepEqual(req.calls.map(c => c.options.method || 'GET'), ['GET', 'PUT']);
+    assert.deepEqual(alerts, ['idea_msg_save_unconfirmed']);
+    assert.equal(doc.getElementById('ideaRawText').value, 'y'.repeat(150));
+  } finally { globalThis.alert = old; }
+});
+
+test('45C malformed draft response cannot start structure without ID', async () => {
+  const doc = makeDocument(), alerts = [];
+  const old = globalThis.alert; globalThis.alert = msg => alerts.push(msg);
+  try {
+    const { council, req } = makeCouncilFull(doc, { routes: { 'POST /api/idea-council/draft': { success: true, data: {} } } });
+    seedDraftInputs(doc);
+    await council.handleIdeaStructureSubmit({ preventDefault() {} });
+    assert.equal(req.calls.length, 1);
+    assert.deepEqual(alerts, ['idea_msg_save_unconfirmed']);
+  } finally { globalThis.alert = old; }
+});
+
+test('45C previous success timer cannot erase a later failure', async () => {
+  const restore = withMockTimers();
+  try {
+    const doc = makeDocument();
+    const { council } = makeCouncilFull(doc, { routes: {
+      'POST /api/idea-council/draft': { success: true, data: { _id: 'idea-9', status: 'DRAFT' } },
+      'PUT /api/idea-council/draft/idea-9': { success: false },
+    } });
+    seedDraftInputs(doc);
+    await council.saveIdeaDraft(false);
+    await council.saveIdeaDraft(true);
+    mock.timers.tick(4000);
+    assert.equal(doc.getElementById('ideaAutoSaveStatus').textContent, 'idea_msg_save_unconfirmed');
+  } finally { restore(); }
+});
+
+test('45C existing confirmed pre-save proceeds with exactly one structure call', async () => {
+  const doc = makeDocument();
+  const { council, req } = makeCouncilFull(doc, { routes: {
+    'GET /api/idea-council/ideas/idea-1': { success: true, data: DRAFT_IDEA },
+    'PUT /api/idea-council/draft/idea-1': { success: true, data: DRAFT_IDEA },
+    'POST /api/idea-council/ideas/idea-1/structure': { success: true, data: { structuredCard: { title: 'T' } } },
+  } });
+  await council.openIdea('idea-1');
+  seedDraftInputs(doc);
+  await council.handleIdeaStructureSubmit({ preventDefault() {} });
+  assert.deepEqual(req.calls.map(c => c.options.method || 'GET'), ['GET','PUT','POST']);
+  assert.equal(doc.getElementById('ideaCardFldTitle').value, 'T');
+});
+
+
+for (const changed of [true, false]) {
+  test('45C shared in-flight save with ' + (changed ? 'edited' : 'unchanged') + ' form snapshot', async () => {
+    const doc = makeDocument(), alerts = [], calls = [];
+    const old = globalThis.alert; globalThis.alert = msg => alerts.push(msg);
+    try {
+      let confirmDraft;
+      const pending = new Promise(resolve => { confirmDraft = resolve; });
+      const api = loadChunk(doc);
+      const council = api.create({
+        t: fakeT, getLanguage: fakeLang,
+        requestJson: async (url, options = {}) => {
+          calls.push({ url, options });
+          if (url === '/api/idea-council/draft') return pending;
+          if (url === '/api/idea-council/ideas/idea-snapshot/structure') return { success: true, data: { structuredCard: { title: 'T' } } };
+          throw new Error('Unexpected fixture request: ' + url);
+        },
+        fetchBlob: async () => ({ blob: null, filename: 'fixture' }),
+      });
+      seedDraftInputs(doc);
+      const firstSave = council.saveIdeaDraft(true);
+      const submitted = JSON.parse(calls[0].options.body);
+      if (changed) {
+        doc.getElementById('ideaRawText').value = 'y'.repeat(150);
+        doc.getElementById('ideaTargetMarket').value = 'new fixture market';
+      }
+      const structure = council.handleIdeaStructureSubmit({ preventDefault() {} });
+      assert.equal(calls.length, 1, 'concurrent save must still coalesce');
+      confirmDraft({ success: true, data: { _id: 'idea-snapshot', status: 'DRAFT' } });
+      await Promise.all([firstSave, structure]);
+      if (changed) {
+        assert.equal(calls.length, 1, 'must not retry or structure stale draft');
+        assert.deepEqual(alerts, ['idea_msg_draft_changed']);
+        assert.equal(doc.getElementById('ideaAutoSaveStatus').textContent, 'idea_msg_draft_changed');
+        assert.equal(doc.getElementById('ideaRawText').value, 'y'.repeat(150));
+        assert.notEqual(submitted.rawText, doc.getElementById('ideaRawText').value);
+      } else {
+        assert.deepEqual(calls.map(c => c.url), ['/api/idea-council/draft', '/api/idea-council/ideas/idea-snapshot/structure']);
+        assert.deepEqual(alerts, []);
+        assert.equal(doc.getElementById('ideaCardFldTitle').value, 'T');
+      }
+      assert.equal(doc.getElementById('ideaSubmitStructureBtn').disabled, false);
+    } finally { globalThis.alert = old; }
+  });
+}
+
+test('45C direct save confirms old snapshot without misleading saved status after edit', async () => {
+  const doc = makeDocument(), calls = [];
+  let confirmDraft;
+  const pending = new Promise(resolve => { confirmDraft = resolve; });
+  const council=loadChunk(doc).create({
+    t:fakeT,getLanguage:fakeLang,
+    requestJson: async (url, options={})=>{ calls.push({url,options}); return pending; },
+    fetchBlob:async()=>({blob:null,filename:'fixture'}),
+  });
+  seedDraftInputs(doc);
+  const first=council.saveIdeaDraft(false);
+  doc.getElementById('ideaRawText').value='z'.repeat(150);
+  confirmDraft({success:true,data:{_id:'fixture-draft',status:'DRAFT'}});
+  await first;
+  assert.equal(calls.length,1);
+  assert.equal(doc.getElementById('ideaRawText').value,'z'.repeat(150));
+  assert.equal(doc.getElementById('ideaAutoSaveStatus').textContent,'idea_msg_draft_changed');
+});
