@@ -450,6 +450,94 @@ test('structure submit saves silently, then structures into the card view', asyn
   assert.equal(doc.getElementById('ideaCardView').style.display, 'block');
 });
 
+test('structure submit reconciles a transport failure into the card view', async () => {
+  const doc = makeDocument();
+  const alerts = [];
+  const realAlert = globalThis.alert;
+  globalThis.alert = (m) => { alerts.push(m); };
+  try {
+    const { council, req } = makeCouncilFull(doc, {
+      routes: {
+        'POST /api/idea-council/draft': { success: true, data: { _id: 'idea-2', status: 'DRAFT' } },
+        'POST /api/idea-council/ideas/idea-2/structure': new Error('proxy timeout'),
+        'GET /api/idea-council/ideas/idea-2': {
+          success: true,
+          data: { _id: 'idea-2', status: 'AWAITING_CONFIRMATION', structuredCard: { title: 'Recovered' } },
+        },
+      },
+    });
+    seedDraftInputs(doc);
+    await council.handleIdeaStructureSubmit({ preventDefault() {} });
+    const get = req.calls.find((c) => c.url === '/api/idea-council/ideas/idea-2' && !c.options.method);
+    assert.ok(get, 'a failed structure call must reconcile with a read, never a replay');
+    assert.equal(doc.getElementById('ideaCardFldTitle').value, 'Recovered');
+    assert.equal(doc.getElementById('ideaCardView').style.display, 'block');
+    assert.deepEqual(alerts, [], 'a card that exists server-side must open instead of erroring');
+  } finally {
+    globalThis.alert = realAlert;
+  }
+});
+
+test('structure submit alerts only when the reconcile finds no card', async () => {
+  const doc = makeDocument();
+  const alerts = [];
+  const realAlert = globalThis.alert;
+  globalThis.alert = (m) => { alerts.push(m); };
+  try {
+    const { council } = makeCouncilFull(doc, {
+      routes: {
+        'POST /api/idea-council/draft': { success: true, data: { _id: 'idea-3', status: 'DRAFT' } },
+        'POST /api/idea-council/ideas/idea-3/structure': new Error('proxy timeout'),
+        'GET /api/idea-council/ideas/idea-3': { success: true, data: { _id: 'idea-3', status: 'DRAFT' } },
+      },
+    });
+    seedDraftInputs(doc);
+    await council.handleIdeaStructureSubmit({ preventDefault() {} });
+    assert.equal(alerts.length, 1, 'no card server-side means the user still needs the failure');
+    assert.notEqual(doc.getElementById('ideaCardView').style.display, 'block');
+  } finally {
+    globalThis.alert = realAlert;
+  }
+});
+
+test('the input view offers a way back to an existing structured card', async () => {
+  const doc = makeDocument();
+  const { council } = makeCouncilFull(doc, {
+    routes: {
+      'GET /api/idea-council/ideas/idea-1': {
+        success: true,
+        data: { ...DRAFT_IDEA, status: 'AWAITING_CONFIRMATION', structuredCard: { title: 'Card T' } },
+      },
+    },
+  });
+  council.init();
+  await council.openIdea('idea-1');
+  assert.equal(doc.getElementById('ideaCardView').style.display, 'block');
+  council.showIdeaView('input');
+  assert.equal(doc.getElementById('ideaReopenCardBtn').style.display, 'inline-flex', 'an existing card must stay reachable from the form');
+  doc.getElementById('ideaReopenCardBtn')._listeners.click[0]();
+  assert.equal(doc.getElementById('ideaCardView').style.display, 'block');
+  assert.equal(doc.getElementById('ideaCardFldTitle').value, 'Card T');
+  council.dispose();
+});
+
+test('the input view hides the back-to-card button when no card exists', async () => {
+  const doc = makeDocument();
+  const { council } = makeCouncilFull(doc, {
+    routes: { 'GET /api/idea-council/ideas/idea-1': { success: true, data: DRAFT_IDEA } },
+  });
+  await council.openIdea('idea-1');
+  assert.equal(doc.getElementById('ideaInputView').style.display, 'block');
+  assert.equal(doc.getElementById('ideaReopenCardBtn').style.display, 'none');
+});
+
+test('the character counter is LTR-isolated so the count is not flipped in RTL', () => {
+  assert.ok(
+    /<span id="ideaCharCount"[^>]*dir="ltr"/.test(dashboardHtml),
+    'counter must carry dir="ltr"; the RTL panel otherwise renders "304 / 8,000" as "8,000 / 304"',
+  );
+});
+
 test('convene persists the card, sends idempotency, starts polling', async () => {
   const doc = makeDocument();
   const { council, req } = makeCouncilFull(doc, {
