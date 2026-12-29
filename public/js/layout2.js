@@ -427,7 +427,7 @@
             <input type="search" placeholder="ابحث عن منتج..." aria-label="بحث" />
           </div>
           <div class="icon favs" title="المفضلة"><i class="fa-regular fa-heart"></i><span class="badge" style="display:none">0</span></div>
-          <div class="icon cart" title="السلة"><i class="fa-solid fa-cart-shopping"></i><span class="badge" style="display:none">0</span></div>
+          ${store?.adminConfig?.enableCart?`<div class="icon cart" title="السلة"><i class="fa-solid fa-cart-shopping"></i><span class="badge" style="display:none">0</span></div>`:''}
         </div>
       </div>
     </header>`;
@@ -507,21 +507,22 @@
         ${store.email?`<li><a href="mailto:${S.mail(store.email)}"><i class=\"fa-regular fa-envelope\"></i> البريد: ${S.esc(store.email)}</a></li>`:''}
         ${store.address?`<li><i class=\"fa-solid fa-location-dot\"></i> ${S.esc(store.address)}</li>`:''}
       </ul>`;
+    const hasContacts = Boolean(store.whatsapp || store.mobilePhone || store.landline || store.email || store.address);
     const actions = hasActions ? `<div style="margin-top:10px;display:flex;gap:10px;flex-wrap:wrap;">${mapsBtn}${siteBtn}</div>` : '';
     return `<footer class="footer-classic"><div class="wrap">
       <div>
         <div class="brand" style="color:#fff;gap:10px;">${store.storeLogoUrl?`<img src="${S.img(store.storeLogoUrl)}" alt="${S.esc(store.storeName)}" style="width:72px;height:72px;" loading="lazy" decoding="async">`:''}<strong>${S.esc(store.storeName||'')}</strong></div>
         <p style="opacity:.8;margin-top:8px;">${S.esc(store.footerText||'')}</p>
       </div>
-      <div>
+      ${socials?`<div>
         <strong>تابعنا</strong>
         ${socials || '<div style="margin-top:10px;color:#d1d5db;">لا توجد روابط اجتماعية</div>'}
-      </div>
-      <div>
+      </div>`:''}
+      ${(hasContacts||actions)?`<div>
         <strong>تواصل معنا</strong>
         ${contacts}
         ${actions}
-      </div>
+      </div>`:''}
     </div><div class="copyright">© ${(new Date).getFullYear()} ${S.esc(store.storeName||'')} - جميع الحقوق محفوظة</div></footer>`;
   }
 
