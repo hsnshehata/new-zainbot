@@ -7090,7 +7090,7 @@
   window.switchTab = switchTab;
   window.__zainbotSettingsHooks = true;
   // ===== Manual subscriptions (Instapay / cash wallet + WhatsApp) =====
-  let selectedPlanTier = 'growth_1k';
+  let selectedPlanTier = null;
   let intendedPlanTier = null;
   let planManuallyChosen = false;
   const paidTiers = new Set(['growth_1k', 'growth_10k', 'growth_50k', 'unlimited']);
@@ -7117,11 +7117,14 @@
         hint.textContent = (translations[currentLanguage] || translations.en).subscription_intent_hint.replace('{plan}', planName);
       }
     }
+    const required = document.getElementById('subscriptionPlanRequired');
+    if (required) required.hidden = paidTiers.has(selectedPlanTier);
   }
 
   document.querySelectorAll('.plan-pick').forEach(function (btn) {
     btn.addEventListener('click', function () {
-      selectedPlanTier = btn.getAttribute('data-tier') || 'growth_1k';
+      const tier = btn.getAttribute('data-tier');
+      selectedPlanTier = tier === 'free' || paidTiers.has(tier) ? tier : null;
       planManuallyChosen = true;
       paintSelectedPlan();
       refreshSubscriptionMeta();
@@ -7137,6 +7140,13 @@
   let subscriptionConfigSnapshot = null;
   let subscriptionConfigRequest = null;
   async function refreshSubscriptionMeta() {
+    // Invalidate a previously rendered plan-specific link immediately.
+    const existingLink = document.getElementById('subscriptionWhatsappLink');
+    if (existingLink && !paidTiers.has(selectedPlanTier)) {
+      existingLink.hidden = true;
+      existingLink.style.display = 'none';
+      existingLink.removeAttribute('href');
+    }
     try {
       // C03: memoize /api/config so language switches (and concurrent calls)
       // re-paint from cache with zero new requests. Boot warms the cache.
@@ -7153,7 +7163,7 @@
       const num = normalizeWhatsappNumber(cfg.subscribeWhatsapp || '');
       const link = document.getElementById('subscriptionWhatsappLink');
       if (link) {
-        link.hidden = !/^\d{10,15}$/.test(num);
+        link.hidden = !paidTiers.has(selectedPlanTier) || !/^\d{10,15}$/.test(num);
         link.style.display = link.hidden ? 'none' : '';
         if (!link.hidden) {
           const name = document.querySelector(`.plan-pick[data-tier="${selectedPlanTier}"]`)?.textContent?.trim() || selectedPlanTier;
@@ -7228,8 +7238,13 @@
   document.getElementById('subscriptionRequestForm')?.addEventListener('submit', async function (ev) {
     ev.preventDefault();
     const t = translations[currentLanguage] || translations.en;
-    if (selectedPlanTier === 'free') {
+    const requestedTier = selectedPlanTier;
+    if (requestedTier === 'free') {
       alert(t.subscription_already_free);
+      return;
+    }
+    if (!paidTiers.has(requestedTier)) {
+      alert(t.subscription_paid_plan_required);
       return;
     }
     // D08b: submit guard — one in-flight POST (Enter+click = ONE request).
@@ -7253,7 +7268,7 @@
     async function postSubscriptionRequest() {
       const refEl = document.getElementById('subPaymentReference');
       const payload = {
-        tier: selectedPlanTier,
+        tier: requestedTier,
         billingPeriod: document.getElementById('subBillingPeriod')?.value || 'monthly',
         paymentMethod: document.getElementById('subPaymentMethod')?.value || 'instapay',
         paymentReference: refEl?.value || '',
@@ -7422,7 +7437,7 @@
       localStorage.removeItem('zainbot_pending_plan');
       localStorage.removeItem('zainbot_pending_plan_time');
     } catch (e) { /* Storage may be disabled. */ }
-    if (intendedPlanTier && !planManuallyChosen) selectedPlanTier = intendedPlanTier;
+    if (!planManuallyChosen) selectedPlanTier = intendedPlanTier;
     paintSelectedPlan();
     refreshSubscriptionMeta();
     loadMySubscriptionRequests();
