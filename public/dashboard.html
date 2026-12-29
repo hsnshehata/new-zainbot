@@ -1399,7 +1399,7 @@
             </div>
 
             <div class="glass-card" style="margin-bottom:24px;">
-              <form id="ideaCardEditForm">
+              <form id="ideaCardEditForm" novalidate>
                 <div class="form-group" style="margin-bottom:14px;">
                   <label for="ideaCardFldTitle" data-i18n="idea_fld_title">Suggested Title</label>
                   <input type="text" id="ideaCardFldTitle" class="form-control" required />
@@ -1447,6 +1447,8 @@
                     I confirm this structured card accurately represents my idea.
                   </label>
                 </div>
+
+                <p id="ideaCardFormNote" role="alert" style="display:none; margin:14px 0 0; font-size:13px; color:var(--red);"></p>
 
                 <div style="display:flex; justify-content:flex-end; gap:12px; margin-top:20px;">
                   <button type="button" id="ideaSaveCardBtn" class="btn btn-secondary"><span data-i18n="idea_btn_save_draft">Save Draft</span></button>

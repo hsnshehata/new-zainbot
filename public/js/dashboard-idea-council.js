@@ -1383,13 +1383,54 @@
     }
   }
 
+  // A refused submit used to be completely silent: the form's native
+  // validation (the required confirm checkbox above all) stopped the submit
+  // event before the handler ran, so no request went out, no message
+  // appeared, and the run never started. The form is novalidate now and
+  // every refusal is reported here, in the card view, next to the buttons.
+  const CARD_REQUIRED_FIELDS = [
+    ['ideaCardFldTitle', 'idea_fld_title'],
+    ['ideaCardFldPitch', 'idea_fld_pitch'],
+    ['ideaCardFldCustomer', 'idea_fld_customer'],
+    ['ideaCardFldProblem', 'idea_fld_problem'],
+    ['ideaCardFldSolution', 'idea_fld_solution'],
+    ['ideaCardFldValue', 'idea_fld_value'],
+    ['ideaCardFldCoreQuestion', 'idea_fld_core_question']
+  ];
+
+  function showCardFormNote(message) {
+    const note = document.getElementById('ideaCardFormNote');
+    if (!note) return;
+    note.textContent = message || '';
+    note.style.display = message ? 'block' : 'none';
+  }
+
+  function firstEmptyCardField() {
+    for (const entry of CARD_REQUIRED_FIELDS) {
+      const el = document.getElementById(entry[0]);
+      if (!el || !String(el.value || '').trim()) return entry;
+    }
+    return null;
+  }
+
   async function handleConveneCouncilSubmit(e) {
     if (e) e.preventDefault();
-    const confirmCheck = document.getElementById('ideaConfirmCheckbox');
-    if (!confirmCheck || !confirmCheck.checked) {
-      alert(t('idea_msg_confirm_checkbox_req'));
+
+    const emptyField = firstEmptyCardField();
+    if (emptyField) {
+      showCardFormNote(`${t('idea_msg_card_field_required')} ${t(emptyField[1])}`);
+      const emptyEl = document.getElementById(emptyField[0]);
+      if (emptyEl && typeof emptyEl.focus === 'function') emptyEl.focus();
       return;
     }
+
+    const confirmCheck = document.getElementById('ideaConfirmCheckbox');
+    if (!confirmCheck || !confirmCheck.checked) {
+      showCardFormNote(t('idea_msg_confirm_checkbox_req'));
+      if (confirmCheck && typeof confirmCheck.focus === 'function') confirmCheck.focus();
+      return;
+    }
+    showCardFormNote('');
 
     const ideaId = currentIdea?._id || currentIdea?.id;
     if (!ideaId) return;
