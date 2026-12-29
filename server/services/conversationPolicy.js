@@ -48,6 +48,26 @@ function detectResumeRequest(text) {
   return RESUME_PATTERNS.some((re) => re.test(t));
 }
 
+// A customer asking where to reach support is asking for the contact, not
+// escalating to a person. The handoff cap must not count the bot's answer to
+// this question as a new handoff: on Dec 29, 2026 that parked a real Morph TV
+// customer mid-install in thread 6b3365541325f4f5b88ac117, where he had only
+// asked "ازاي اتواصل مع فريق الدعم" after the bot had already given him the
+// address.
+//
+// Narrow on purpose: a support word alone is not enough (a message about a
+// problem with support would match), and a question word alone is not enough.
+// The message has to name support AND ask for a channel or a way to reach it.
+const CONTACT_SUPPORT_REF = /(?:^|[^\p{L}])(?:ال)?(?:دعم|سبورت|support|help ?desk|خدمه العملاء|خدمة العملاء|customer (?:service|support)|فريق|team)(?:[^\p{L}]|$)/u;
+const CONTACT_ASK = /(?:اتواصل|اتصل|اوصل|اكلم|اتكلم|اراسل|ابعت|ارسل|راسل|كلم|اجيب|contact|reach|talk|chat|message|email|mail|call|رقم|نمره|تليفون|موبايل|ايميل|ميل|لينك|رابط|عنوان|whats ?app|واتساب|phone|number|link|address)/;
+
+function detectContactRequest(text) {
+  const t = normalize(text);
+  if (!t || t.length > 70) return false;
+  if (!CONTACT_SUPPORT_REF.test(t)) return false;
+  return CONTACT_ASK.test(t);
+}
+
 function stopAckReply(text) {
   return /[a-z]{3,}/i.test(String(text || '')) && !/[\u0600-\u06FF]/.test(String(text || ''))
     ? 'Okay, I will stop replying. Message "start" any time to continue.'
@@ -83,6 +103,7 @@ module.exports = {
   HUMAN_HANDOFF_MUTE_MS,
   detectStopRequest,
   detectResumeRequest,
+  detectContactRequest,
   stopAckReply,
   stripRepeatedHelpOffer,
   STYLE_NOTE,

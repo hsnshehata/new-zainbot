@@ -47,6 +47,13 @@ function handoffCapKey(conversationId) {
   return `handoff_cap:${conversationId}`;
 }
 
+// A customer who keeps asking how to reach support is not a handoff, so it
+// never parks the thread. This notice is what makes that visible, once per
+// conversation, keyed the same way as the cap alert.
+function contactAnswerNoticeKey(conversationId) {
+  return `contact_answers:${conversationId}`;
+}
+
 // A customer message can raise a complaint or a handoff, and the same conversation can
 // raise both more than once. The inbound message id is the identity: the same delivery
 // seen twice is one alert, a new message is a new one. When the channel gave us no id
@@ -62,6 +69,7 @@ function assistantReminderKey(reminderId) {
 
 module.exports = {
   handoffCapKey,
+  contactAnswerNoticeKey,
   lowStockAlertKey,
   dailyDigestKey,
   bookingEventKey,

@@ -168,5 +168,19 @@ const { processMessage, bookingTruthSentence } = m.exports;
   assert.ok(!out.includes('تم تسجيل طلبك'), 'unverified order claim never reaches the customer');
   assert.ok(out.trim().length > 0, 'the customer still gets an answer');
 
+  // 12. parked by the handoff cap: a new question after the cap gets no bot
+  // reply, and the thread is never reported as a human handoff, because no
+  // person is there. The customer already got the closing message when the cap
+  // fired (tests/handoffCap.test.js owns that text).
+  convo = mkConvo(); convo.handoffCappedAt = new Date('2026-12-29T07:52:44Z'); aiReplyText = 'رد عادي.';
+  out = await processMessage('b1', 'cust-1', 'طب أعمل إيه دلوقتي؟', false, false, 'm15', 'facebook');
+  assert.strictEqual(out, null, 'a capped thread stays silent');
+  assert.strictEqual(convo.isHumanHandling, false, 'the cap never claims a human is here');
+
+  // 13. a real handoff still silences the bot
+  convo = mkConvo(); convo.isHumanHandling = true; aiReplyText = 'رد عادي.';
+  out = await processMessage('b1', 'cust-1', 'في حد؟', false, false, 'm16', 'facebook');
+  assert.strictEqual(out, null, 'a real handoff stays silent');
+
   console.log('processMessage turn tests passed');
 })().catch((e) => { console.error(e); process.exit(1); });

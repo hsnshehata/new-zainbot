@@ -1396,6 +1396,14 @@ async function processMessage(botId, userId, message, isImage = false, isVoice =
       return null;
     }
 
+    // Parked by the handoff cap: the bot stays out of the thread until a person
+    // resolves it, exactly like a real handoff. isHumanHandling is deliberately
+    // left false, because no human is here yet.
+    if (conversation.handoffCappedAt) {
+      logger.info('🛑 Handoff cap parked this conversation; skipping bot auto-reply', { conversationId: conversation._id });
+      return null;
+    }
+
     const isAssistantBotId = botId === ASSISTANT_BOT_ID;
 
     // لو المساعد أرسل سياق بوت آخر في بداية الرسالة، نفصله ونستخدمه لجلب القواعد فقط

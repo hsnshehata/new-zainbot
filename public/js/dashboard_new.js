@@ -1449,7 +1449,10 @@
     document.getElementById('chatSendBtn').removeAttribute('disabled');
     const autoReplyToggle = document.getElementById('autoReplyToggle');
     autoReplyToggle.removeAttribute('disabled');
-    autoReplyToggle.checked = chat.isHumanHandling !== true; // true when AI/Copilot active, false when handed off to human
+    // Off for a real handoff and for a thread the handoff cap parked, because
+    // in both cases the bot is not replying. Flipping it back on releases the
+    // cap on the server and the bot replies again.
+    autoReplyToggle.checked = chat.isHumanHandling !== true && !chat.handoffCappedAt;
 
     copilotEditMode = false;
     copilotEditingDraftId = null;

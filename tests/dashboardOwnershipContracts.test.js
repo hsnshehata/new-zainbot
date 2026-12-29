@@ -448,6 +448,31 @@ test('handoff PATCH on an owned conversation succeeds', async () => {
   assert.equal(conv.__saved, 1);
 });
 
+test('releasing a capped conversation clears the cap and the count, so the bot can reply again', async () => {
+  const conv = ownedConvDoc();
+  conv.isHumanHandling = false;
+  conv.handoffCappedAt = new Date('2026-12-29T07:52:44Z');
+  conv.handoffCount = 2;
+  conv.contactAnswerCount = 1;
+  conv.contactAnswerNoticeAt = new Date('2026-12-29T07:40:00Z');
+  convDoc = conv;
+  botExistsImpl = async () => ({ _id: OWN_BOT_ID });
+
+  const res = await supertest(app)
+    .patch(`/api/messages/conversations/${CONV_ID}/handoff`)
+    .set('Authorization', `Bearer ${ownerToken()}`)
+    .send({ isHumanHandling: false });
+
+  assert.equal(res.status, 200);
+  // Without this reset the thread re-arms instantly: the next reply carrying
+  // the support contact would count 3 against a cap of 2 and silence it again.
+  assert.equal(conv.handoffCappedAt, null);
+  assert.equal(conv.handoffCount, 0);
+  assert.equal(conv.contactAnswerCount, 0);
+  assert.equal(conv.contactAnswerNoticeAt, null);
+  assert.equal(res.body.handoffCappedAt, null);
+});
+
 test("handoff PATCH on another user's conversation is 404 with zero writes", async () => {
   const conv = ownedConvDoc();
   conv.botId = OTHER_BOT_ID;
