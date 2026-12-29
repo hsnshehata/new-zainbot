@@ -1331,7 +1331,10 @@
           <div id="ideaInputView" style="display:none;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
               <h3 data-i18n="idea_input_title">Describe Your Project Idea</h3>
-              <button id="ideaCancelInputBtn" class="btn btn-secondary btn-sm" type="button"><i class="fas fa-arrow-left"></i> <span data-i18n="idea_btn_back_list">Back to Ideas</span></button>
+              <div style="display:flex; gap:8px;">
+                <button id="ideaReopenCardBtn" class="btn btn-secondary btn-sm" type="button" style="display:none;"><i class="fas fa-id-card"></i> <span data-i18n="idea_btn_back_to_card">Back to Idea Card</span></button>
+                <button id="ideaCancelInputBtn" class="btn btn-secondary btn-sm" type="button"><i class="fas fa-arrow-left"></i> <span data-i18n="idea_btn_back_list">Back to Ideas</span></button>
+              </div>
             </div>
 
             <div class="glass-card" style="margin-bottom:24px;">
@@ -1340,7 +1343,7 @@
                   <label for="ideaRawText" data-i18n="idea_input_desc_label">Raw Idea Description (100 - 8,000 characters)</label>
                   <textarea id="ideaRawText" class="form-control" rows="7" required data-i18n-placeholder="idea_input_desc_placeholder" placeholder="Describe what you want to build..."></textarea>
                   <div style="display:flex; justify-content:space-between; margin-top:4px; font-size:12px; color:var(--text-muted);">
-                    <span id="ideaCharCount">0 / 8,000</span>
+                    <span id="ideaCharCount" dir="ltr" style="unicode-bidi:isolate;">0 / 8,000</span>
                     <span id="ideaAutoSaveStatus"></span>
                   </div>
                 </div>

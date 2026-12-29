@@ -127,6 +127,20 @@
         viewMap[key].style.display = (key === viewName ? 'block' : 'none');
       }
     });
+    syncReopenCardButton(viewName);
+  }
+
+  // The structured card is the only way to reach the convene button, so the
+  // input form keeps an explicit way back to a card that already exists.
+  function hasStructuredCard() {
+    if (!currentIdea) return false;
+    return Boolean(currentIdea.structuredCard || currentIdea.structuredIdea);
+  }
+
+  function syncReopenCardButton(viewName) {
+    const reopenBtn = document.getElementById('ideaReopenCardBtn');
+    if (!reopenBtn) return;
+    reopenBtn.style.display = (viewName === 'input' && hasStructuredCard()) ? 'inline-flex' : 'none';
   }
 
   function populateStructuredCardForm(card) {
@@ -1295,6 +1309,29 @@
     return null;
   }
 
+  // The structure call is a long model round-trip, and a transport failure
+  // (proxy timeout, dropped connection) does not prove the server did not
+  // structure the card. Reconcile with a read before telling the user
+  // anything: a card that exists server-side must open here, or the panel
+  // strands the user on the input form with no way to convene.
+  async function reconcileStructuredCard(ideaId) {
+    if (!ideaId) return false;
+    try {
+      const res = await requestJson(`/api/idea-council/ideas/${ideaId}`, {}, { onUnauthorized: handleUnauthorized });
+      const idea = res && res.success ? res.data : null;
+      if (!idea) return false;
+      const structured = idea.structuredCard || idea.structuredIdea || null;
+      if (!structured) return false;
+      currentIdea = { ...(currentIdea || {}), ...idea };
+      populateStructuredCardForm(structured);
+      showIdeaView('card');
+      return true;
+    } catch (err) {
+      console.error('Failed to reconcile structured card:', err);
+      return false;
+    }
+  }
+
   async function handleIdeaStructureSubmit(e) {
     if (e) e.preventDefault();
     const rawEl = document.getElementById('ideaRawText');
@@ -1312,16 +1349,16 @@
       btn.innerHTML = `<i class="fas fa-spinner fa-spin"></i> ${t('idea_btn_structuring')}`;
     }
 
+    let activeId = currentIdea?._id || currentIdea?.id || null;
     try {
-      const curId = currentIdea?._id || currentIdea?.id;
-      if (!curId) {
+      if (!activeId) {
         const saved = await saveIdeaDraft(true);
         if (!saved) return;
+        activeId = currentIdea?._id || currentIdea?.id || null;
       } else {
         await saveIdeaDraft(true);
       }
 
-      const activeId = currentIdea?._id || currentIdea?.id;
       const res = await requestJson(`/api/idea-council/ideas/${activeId}/structure`, {
         method: 'POST'
       }, { operation: 'mutation', onUnauthorized: handleUnauthorized });
@@ -1330,12 +1367,14 @@
         currentIdea = { ...currentIdea, ...res.data };
         populateStructuredCardForm(currentIdea.structuredCard || currentIdea.structuredIdea || {});
         showIdeaView('card');
-      } else {
+      } else if (!(await reconcileStructuredCard(activeId))) {
         alert(res?.error || t('idea_structure_failed'));
       }
     } catch (err) {
       console.error('Error structuring idea:', err);
-      alert(t('idea_structure_error'));
+      if (!(await reconcileStructuredCard(activeId))) {
+        alert(t('idea_structure_error'));
+      }
     } finally {
       if (btn) {
         btn.disabled = false;
@@ -1783,6 +1822,19 @@
       cardBackBtn.addEventListener('click', () => {
         showIdeaView('list');
         loadIdeaCouncilList(ideaCurrentFilter);
+      });
+    }
+
+    const reopenCardBtn = document.getElementById('ideaReopenCardBtn');
+    if (reopenCardBtn) {
+      reopenCardBtn.addEventListener('click', () => {
+        const structured = currentIdea && (currentIdea.structuredCard || currentIdea.structuredIdea);
+        if (!structured) {
+          showIdeaView('input');
+          return;
+        }
+        populateStructuredCardForm(structured);
+        showIdeaView('card');
       });
     }
 
