@@ -1071,11 +1071,21 @@ async function exportIdeaReport(req, res) {
     }
 
     // HTML print-ready format
+    // Localize print labels only for explicitly Arabic reports; Markdown and legacy defaults are unchanged.
+    const arabicPrint = project.outputLanguage === 'ar';
+    const printLabel = (english, arabic) => arabicPrint ? arabic : english;
+    const arabicVerdicts = new Map([
+      ['BUILD', 'انطلق في البناء (ضوء أخضر)'],
+      ['VALIDATE_FIRST', 'تحقق أولاً (ضوء أصفر)'],
+      ['PIVOT', 'إعادة توجيه'],
+      ['DO_NOT_BUILD', 'لا تبنِ الآن (ضوء أحمر)'],
+    ]);
+    const printVerdict = arabicPrint ? (arabicVerdicts.get(finalReport.verdict) ?? finalReport.verdict) : finalReport.verdict;
     const html = `<!DOCTYPE html>
 <html lang="${project.outputLanguage || 'ar'}" dir="${project.outputLanguage === 'en' ? 'ltr' : 'rtl'}">
 <head>
   <meta charset="UTF-8">
-  <title>${title} — Idea Council Report</title>
+  <title>${title} — ${printLabel('Idea Council Report', 'تقرير لجنة الأفكار')}</title>
   <style>
     body { font-family: system-ui, -apple-system, sans-serif; padding: 40px; color: #1e293b; line-height: 1.6; max-width: 900px; margin: 0 auto; }
     h1 { color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 12px; }
@@ -1086,23 +1096,23 @@ async function exportIdeaReport(req, res) {
 </head>
 <body>
   <h1>${title}</h1>
-  <div class="badge">${finalReport.verdict}</div>
+  <div class="badge">${printVerdict}</div>
   <div class="card">
-    <h3>Executive Summary</h3>
+    <h3>${printLabel('Executive Summary', 'الملخص التنفيذي')}</h3>
     <p>${finalReport.executiveSummary}</p>
     <p>${finalReport.verdictExplanation}</p>
   </div>
   <div class="card">
-    <h3>Key Takeaways</h3>
-    <p><strong>Strongest Opportunity:</strong> ${finalReport.strongestOpportunity}</p>
-    <p><strong>Biggest Risk:</strong> ${finalReport.biggestRisk}</p>
-    <p><strong>Critical Question:</strong> ${finalReport.criticalQuestion}</p>
+    <h3>${printLabel('Key Takeaways', 'أبرز النتائج')}</h3>
+    <p><strong>${printLabel('Strongest Opportunity', 'أقوى فرصة')}:</strong> ${finalReport.strongestOpportunity}</p>
+    <p><strong>${printLabel('Biggest Risk', 'أكبر خطر')}:</strong> ${finalReport.biggestRisk}</p>
+    <p><strong>${printLabel('Critical Question', 'السؤال الحاسم')}:</strong> ${finalReport.criticalQuestion}</p>
   </div>
   <div class="card">
-    <h3>Validation Plan (${finalReport.validationPlan?.suggestedDuration})</h3>
-    <p><strong>Hypothesis:</strong> ${finalReport.validationPlan?.hypothesis}</p>
-    <p><strong>Channel:</strong> ${finalReport.validationPlan?.channel}</p>
-    <p><strong>Success Metric:</strong> ${finalReport.validationPlan?.successMetric}</p>
+    <h3>${printLabel('Validation Plan', 'خطة التحقق')} (${finalReport.validationPlan?.suggestedDuration})</h3>
+    <p><strong>${printLabel('Hypothesis', 'الفرضية')}:</strong> ${finalReport.validationPlan?.hypothesis}</p>
+    <p><strong>${printLabel('Channel', 'القناة')}:</strong> ${finalReport.validationPlan?.channel}</p>
+    <p><strong>${printLabel('Success Metric', 'مقياس النجاح')}:</strong> ${finalReport.validationPlan?.successMetric}</p>
   </div>
 </body>
 </html>`;
