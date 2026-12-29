@@ -1000,3 +1000,74 @@ test('init registers the C03 language hook; dispose unregisters it', async () =>
   council.dispose();
   assert.deepEqual(unregistered, ['idea-council'], 'dispose must release the language hook');
 });
+
+test('both export formats follow the visible round, including 1 → 2 → 1', async () => {
+  const doc = makeDocument();
+  const { win, opened } = makeWindowStub();
+  const sample = {
+    _id: 'fixture-idea', status: 'COMPLETED', title: 'Fictional idea',
+    runs: [
+      { runId: 'fixture-r1', roundNumber: 1, finalReport: { validationPlan: { suggestedDuration: '14 days' } } },
+      { runId: 'fixture-r2', roundNumber: 2, finalReport: { validationPlan: { suggestedDuration: '7 days' } } }
+    ]
+  };
+  const base = '/api/idea-council/ideas/fixture-idea/export?format=';
+  const blobRoutes = {};
+  for (const round of [1, 2]) for (const format of ['markdown','html']) {
+    blobRoutes[base + format + '&round=' + round] = { blob: 'FIXTURE-' + round, filename: 'fictional.md' };
+  }
+  const { council, blob } = makeCouncilFull(doc, {
+    winExtra: { URL: win.URL, open: win.open },
+    routes: { 'GET /api/idea-council/ideas/fixture-idea': { success: true, data: sample } },
+    blobRoutes
+  });
+  await council.openIdea('fixture-idea');
+  await council.exportIdeaReport('markdown');
+  assert.equal(blob.calls[0].url, base + 'markdown&round=2');
+  for (const round of [1, 2, 1]) {
+    council.selectRun('fixture-r' + round);
+    await council.exportIdeaReport('markdown');
+    assert.equal(blob.calls.at(-1).url, base + 'markdown&round=' + round);
+    await council.exportIdeaReport('html');
+    assert.equal(blob.calls.at(-1).url, base + 'html&round=' + round);
+  }
+  assert.equal(opened.length, 3);
+});
+
+test('switching idea resets the selected round for export and missing reports do not silently export another round', async () => {
+  const doc = makeDocument();
+  const { win } = makeWindowStub();
+  const alerts = [];
+  const old = globalThis.alert;
+  globalThis.alert = message => alerts.push(message);
+  try {
+    const fixture = (id, firstReport) => ({
+      _id: id, status: 'COMPLETED', title: id,
+      runs: [
+        { runId: id + '-r1', roundNumber: 1, finalReport: firstReport },
+        { runId: id + '-r2', roundNumber: 2, finalReport: { verdict: 'BUILD' } }
+      ]
+    });
+    const { council, blob } = makeCouncilFull(doc, {
+      winExtra: { URL: win.URL, open: win.open },
+      routes: {
+        'GET /api/idea-council/ideas/fixture-a': { success: true, data: fixture('fixture-a', { verdict: 'BUILD' }) },
+        'GET /api/idea-council/ideas/fixture-b': { success: true, data: fixture('fixture-b', null) }
+      },
+      blobRoutes: {
+        '/api/idea-council/ideas/fixture-b/export?format=markdown&round=2': { blob: 'BLOB', filename: 'server.md' }
+      }
+    });
+    await council.openIdea('fixture-a');
+    council.selectRun('fixture-a-r1');
+    await council.openIdea('fixture-b');
+    await council.exportIdeaReport('markdown');
+    assert.equal(blob.calls[0].url, '/api/idea-council/ideas/fixture-b/export?format=markdown&round=2');
+    council.selectRun('fixture-b-r1');
+    await council.exportIdeaReport('html');
+    assert.equal(blob.calls.length, 1);
+    assert.equal(alerts.length, 1);
+  } finally {
+    globalThis.alert = old;
+  }
+});

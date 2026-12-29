@@ -9,7 +9,7 @@ const src = fs.readFileSync(path.join(__dirname, '../server/controllers/ideaCoun
 const start = src.indexOf("    if (format === 'md') {");
 const end = src.indexOf('    // HTML print-ready format', start);
 assert.ok(start !== -1 && end > start);
-const render = vm.runInNewContext('(function (finalReport, title, ideaId, res) { const format = "md";\n' + src.slice(start, end) + '\n})', {});
+const render = vm.runInNewContext('(function (finalReport, title, reportFilename, res) { const format = "md";\n' + src.slice(start, end) + '\n})', {});
 const sample = {
   verdict: 'VALIDATE_FIRST', sevenDayBuildVerdict: 'NO', executiveSummary: 'Fictional summary',
   verdictExplanation: 'Fixture explanation', strongestOpportunity: 'Fixture opportunity',
@@ -19,7 +19,7 @@ const sample = {
 const invoke = (scope) => {
   const headers = {};
   const res = { setHeader(key, value) { headers[key] = value; }, send(body) { return { body, headers }; } };
-  return render({...sample, sevenDayMvpScope: scope}, 'Fictional report', 'fixture-id', res);
+  return render({...sample, sevenDayMvpScope: scope}, 'Fictional report', 'idea-report-fixture-id.md', res);
 };
 const cases = [
   ['legacy array', ['First','Second'], '- First\n- Second'],
