@@ -1009,9 +1009,34 @@ async function exportIdeaReport(req, res) {
       return res.status(404).json({ success: false, error: 'REPORT_NOT_FOUND', message: 'Completed report not found' });
     }
 
-    const run = await IdeaEvaluationRun.findOne({ _id: project.latestRunId, userId });
+    // Explicit rounds refer only to this idea's existing visible history.
+    // Requests without a round retain the legacy latest-report behavior.
+    let run;
+    let exportRoundNumber = null;
+    if (req.query.round !== undefined) {
+      const requestedRound = req.query.round;
+      if (typeof requestedRound !== 'string' || !/^[1-9][0-9]{0,8}$/.test(requestedRound)) {
+        return res.status(404).json({ success: false, error: 'REPORT_NOT_FOUND', message: 'Completed report not found' });
+      }
+      const history = await IdeaEvaluationRun.find({
+        ideaId: project._id,
+        userId,
+        status: { $in: ['COMPLETED', 'PARTIAL'] },
+      }).sort({ createdAt: 1 }).lean();
+      const roundNumber = Number(requestedRound);
+      const matchingRuns = history.filter((entry, index) => Number(entry.roundNumber || (index + 1)) === roundNumber);
+      if (matchingRuns.length === 1) {
+        run = matchingRuns[0];
+        exportRoundNumber = roundNumber;
+      }
+    } else {
+      run = await IdeaEvaluationRun.findOne({ _id: project.latestRunId, userId });
+    }
     const finalReport = run?.encryptedFinalReport ? decryptIdeaJson(run.encryptedFinalReport) : null;
-    const title = decryptIdeaField(project.encryptedTitle) || 'Idea Report';
+    const baseTitle = decryptIdeaField(project.encryptedTitle) || 'Idea Report';
+    const roundLabel = project.outputLanguage === 'en' ? 'Round' : 'الجولة';
+    const title = exportRoundNumber === null ? baseTitle : `${baseTitle} — ${roundLabel} ${exportRoundNumber}`;
+    const reportFilename = `idea-report-${ideaId}${exportRoundNumber === null ? '' : '-round-' + exportRoundNumber}.md`;
 
     if (!finalReport) {
       return res.status(404).json({ success: false, error: 'REPORT_NOT_FOUND', message: 'Report is not ready yet' });
@@ -1041,7 +1066,7 @@ async function exportIdeaReport(req, res) {
         + `- **Stop Condition:** ${finalReport.validationPlan?.stopCondition}\n`;
 
       res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
-      res.setHeader('Content-Disposition', `attachment; filename="idea-report-${ideaId}.md"`);
+      res.setHeader('Content-Disposition', `attachment; filename="${reportFilename}"`);
       return res.send(markdown);
     }
 
