@@ -1018,6 +1018,10 @@ async function exportIdeaReport(req, res) {
     }
 
     if (format === 'md') {
+      const mvpScope = finalReport.sevenDayMvpScope;
+      const mvpFeatures = Array.isArray(mvpScope)
+        ? mvpScope
+        : Array.isArray(mvpScope?.coreFeatures) ? mvpScope.coreFeatures : [];
       const markdown = `# ${title}\n\n`
         + `**Verdict:** ${finalReport.verdict}\n\n`
         + `**7-Day Build Verdict:** ${finalReport.sevenDayBuildVerdict}\n\n`
@@ -1027,7 +1031,7 @@ async function exportIdeaReport(req, res) {
         + `## Biggest Risk\n${finalReport.biggestRisk}\n\n`
         + `## Top 3 Assumptions\n${(finalReport.top3Assumptions || []).map((a, i) => `${i + 1}. ${a}`).join('\n')}\n\n`
         + `## Critical Question\n${finalReport.criticalQuestion}\n\n`
-        + `## 7-Day MVP Scope\n${(finalReport.sevenDayMvpScope || []).map((s) => `- ${s}`).join('\n')}\n\n`
+        + `## 7-Day MVP Scope\n${mvpFeatures.filter((s) => (typeof s === 'string' && s.trim()) || Number.isFinite(s)).map((s) => `- ${s}`).join('\n')}\n\n`
         + `## Validation Plan\n`
         + `- **Hypothesis:** ${finalReport.validationPlan?.hypothesis}\n`
         + `- **Target Audience:** ${finalReport.validationPlan?.targetAudience}\n`
