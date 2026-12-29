@@ -10,7 +10,7 @@
  * at a time.
  *
  * Contract:
- *   openDialog(element, { initialFocus?, opener?, background?, onClose? })
+ *   openDialog(element, { initialFocus?, opener?, fallbackFocus?, background?, onClose? })
  *   closeDialog(element)
  *
  * Browser acceptance (real Tab / Shift+Tab / Escape / activeElement) runs
@@ -338,7 +338,21 @@
     const opener = entry ? entry.opener : null;
     if (opener && isVisibleTarget(opener)) {
       focusElement(opener);
-      return;
+      // Existing integrations retain the original behavior. A supplied
+      // fallback may be used if the requested opener cannot receive focus.
+      if (!entry.fallbackFocus || (doc && doc.activeElement === opener)) return;
+    }
+    if (entry && entry.fallbackFocus) {
+      try {
+        const fallback = typeof entry.fallbackFocus === 'function'
+          ? entry.fallbackFocus() : entry.fallbackFocus;
+        if (fallback && isVisibleTarget(fallback)) {
+          focusElement(fallback);
+          if (doc && doc.activeElement === fallback) return;
+        }
+      } catch (err) {
+        void err;
+      }
     }
     // Opener gone (removed, hidden, or disabled since open): never leave
     // focus on a detached element. Fall back to the page body.
@@ -465,6 +479,9 @@
       if (opts.initialFocus !== undefined) {
         existing.initialFocus = opts.initialFocus || null;
       }
+      if (opts.fallbackFocus !== undefined) {
+        existing.fallbackFocus = opts.fallbackFocus || null;
+      }
       return;
     }
     const doc = getDocument();
@@ -510,6 +527,7 @@
       element,
       opener: opener || null,
       initialFocus: opts.initialFocus || null,
+      fallbackFocus: opts.fallbackFocus || null,
       onClose: typeof opts.onClose === 'function' ? opts.onClose : null,
       isolated,
       addedTabIndex: false,
