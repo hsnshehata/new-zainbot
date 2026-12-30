@@ -980,6 +980,58 @@ test('A3 actual drawer with shared stack: covering dialog closes first, then res
     assert.equal(a.isConnected,false);assert.equal(doc.activeElement,f.opener);assert.equal(f.app.inert,false);
   }finally{restore();}
 });
+// A3 follow-up (30 Dec): the drawer hides its checkout form with a CSS class
+// (`display:none`), not the `hidden` attribute. Those controls are not tab
+// stops in the browser, so the trap must not count them either — otherwise
+// `last` becomes a hidden control, Tab from the real last stop is not
+// prevented, and focus escapes to the page behind the dialog.
+test('controls inside a class-hidden ancestor are not tab stops and Tab wraps',()=>{
+  const {doc,api,restore}=install();
+  try{
+    const dlg=new FakeElement('aside',{role:'dialog'});
+    doc.body.appendChild(dlg);
+    const first=dlg.appendChild(button());
+    const last=dlg.appendChild(button());
+    const hiddenForm=dlg.appendChild(new FakeElement('div',{'class':'checkout-form hidden'}));
+    hiddenForm.style.display='none';
+    const hiddenButton=hiddenForm.appendChild(button());
+    hiddenButton.style.display='';
+    api.openDialog(dlg,{initialFocus:first});
+    last.focus();
+    const forward=doc.keydown(last,{key:'Tab'});
+    assert.equal(forward.defaultPrevented,true,'Tab on the last visible stop must be handled by the trap');
+    assert.equal(doc.activeElement,first,'focus wraps to the first visible control');
+    assert.notEqual(doc.activeElement,doc.body,'focus never escapes to body');
+  }finally{restore();}
+});
+
+test('computed display:none on an ancestor counts as hidden even without inline style',()=>{
+  const {doc,api,restore}=install();
+  const previousComputedStyle=globalThis.getComputedStyle;
+  try{
+    globalThis.getComputedStyle=(el)=>{
+      const cls=String((el&&el.className)||'');
+      return {display:cls.includes('is-collapsed')?'none':'block',visibility:'visible'};
+    };
+    const dlg=new FakeElement('aside',{role:'dialog'});
+    doc.body.appendChild(dlg);
+    const first=dlg.appendChild(button());
+    const last=dlg.appendChild(button());
+    const collapsed=dlg.appendChild(new FakeElement('div',{'class':'checkout-form is-collapsed'}));
+    collapsed.className='checkout-form is-collapsed';
+    collapsed.appendChild(button());
+    api.openDialog(dlg,{initialFocus:first});
+    last.focus();
+    const forward=doc.keydown(last,{key:'Tab'});
+    assert.equal(forward.defaultPrevented,true);
+    assert.equal(doc.activeElement,first);
+    assert.notEqual(doc.activeElement,doc.body);
+  }finally{
+    if(previousComputedStyle===undefined){delete globalThis.getComputedStyle;}else{globalThis.getComputedStyle=previousComputedStyle;}
+    restore();
+  }
+});
+
 test('layout3 cart utility toggle shares drawer lifecycle, not raw removal',()=>{
   const s=fs.readFileSync(path.join(__dirname,'../public/js/layout3.js'),'utf8');
   assert.match(s,/goCartBtn\.addEventListener\('click', \(event\)=>\{\s*if \(closeActiveCartDrawer\)\{ closeActiveCartDrawer\(\); \}\s*else \{ openCartDrawer\(event\); \}/);
