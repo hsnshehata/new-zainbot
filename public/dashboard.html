@@ -246,6 +246,7 @@
     .onboarding-status { font-size: 12px; color: var(--cyan); font-weight: 700; }
     .onboarding-step[data-state="done"] .onboarding-status { color: var(--green, #10b981); }
     .onboarding-feedback { margin: 14px 0 0; font-size: 13px; color: var(--text-muted); }
+    #onboardRetry[hidden] { display: none !important; }
     @media (max-width: 850px) { .onboarding-steps { grid-template-columns: minmax(0, 1fr); } }
 
     .user-avatar {
@@ -1112,6 +1113,7 @@
               <article class="onboarding-step" data-step="connected"><span class="onboarding-status"></span><h3 data-i18n="onboard_connect_title">4. Connect a channel (optional)</h3><p data-i18n="onboard_connect_desc">When you’re ready, link WhatsApp, Messenger or Instagram so customers can reach the agent where they already write to you. This is not required to use web chat.</p><button type="button" class="btn btn-secondary btn-sm" id="onboardConnect" data-i18n="onboard_connect_action">Open connections</button></article>
             </div>
             <p id="onboardingFeedback" class="onboarding-feedback" role="status" hidden></p>
+            <button id="onboardRetry" class="btn btn-secondary btn-sm" type="button" data-i18n="feedback_retry" style="margin-top:12px;" hidden>Retry</button>
           </details>
           <div id="workspaceTenantPicker" class="glass-card" hidden style="padding:18px; margin-bottom:16px;">
             <h3 data-i18n="workspace_select_tenant_title">Choose a workspace to manage</h3>
@@ -3748,9 +3750,9 @@
   <!-- Point 22: the store suite is its own chunk, loaded on first use of the
        Store tab by js/dashboard-lazy.js. -->
   <script src="js/dashboard-lazy.js?v=20261219-lazy"></script>
-  <script src="js/dashboard-translations.js?v=20261229-agent-create-review"></script>
+  <script src="js/dashboard-translations.js?v=20261230-onboard-return"></script>
   <script src="js/inbox-window.js?v=20261219-window-off"></script>
-  <script src="js/dashboard_new.js?v=20261229-agent-create-review"></script>
+  <script src="js/dashboard_new.js?v=20261230-onboard-return"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
