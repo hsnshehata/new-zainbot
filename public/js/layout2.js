@@ -146,10 +146,14 @@
     return { items, total, currency };
   }
 
-  function openCartDrawer(){
+  let closeActiveCartDrawer = null;
+  function openCartDrawer(event){
+    if (!STORE_REF?.adminConfig?.enableCart) return;
+    if (document.querySelector('.cart-drawer-backdrop')) return;
+    const requestedOpener = event?.currentTarget || document.activeElement;
     const backdrop = document.createElement('div');
     backdrop.className = 'cart-drawer-backdrop';
-  backdrop.innerHTML = `<aside class="cart-drawer"><header><span>سلة المشتريات</span><button class="btn btn-outline" data-close>إغلاق</button></header><div class="cart-list"></div><div class="cart-footer"><div class="cart-total"><span>الإجمالي</span><strong class="t">0</strong></div><div class="checkout-area"></div></div></aside>`;
+  backdrop.innerHTML = `<aside class="cart-drawer" role="dialog" aria-labelledby="storefront-cart-dialog-title"><header><span id="storefront-cart-dialog-title">سلة المشتريات</span><button type="button" class="btn btn-outline" data-close>إغلاق</button></header><div class="cart-list"></div><div class="cart-footer"><div class="cart-total"><span>الإجمالي</span><strong class="t">0</strong></div><div class="checkout-area"></div></div></aside>`;
     document.body.appendChild(backdrop);
 
     const listEl = backdrop.querySelector('.cart-list');
@@ -335,8 +339,56 @@
 
     refresh();
 
-    backdrop.addEventListener('click', (e)=>{ if (e.target === backdrop) backdrop.remove(); });
-    backdrop.querySelector('[data-close]').addEventListener('click', ()=> backdrop.remove());
+    const dialog = backdrop.querySelector('.cart-drawer');
+    const closeButton = backdrop.querySelector('[data-close]');
+    const a11y = window.ZainBotA11y;
+    const focusApi = a11y && typeof a11y.openDialog === 'function' &&
+      typeof a11y.closeDialog === 'function' ? a11y : null;
+    let closed = false;
+    const resolveFallbackFocus = () => {
+      const control = Array.from(document.querySelectorAll('.icons .cart, .fab-cart, .go-cart'))
+        .find(el => el.isConnected && !el.disabled && el.getClientRects().length);
+      if (control) return control;
+      const storeApp = document.getElementById('store-app');
+      if (storeApp && !storeApp.hasAttribute('tabindex')) storeApp.setAttribute('tabindex', '-1');
+      return storeApp;
+    };
+    const finishClose = () => {
+      if (closed) return;
+      closed = true;
+      if (closeActiveCartDrawer === closeDrawer) closeActiveCartDrawer = null;
+      backdrop.remove();
+    };
+    const closeDrawer = () => {
+      if (closed) return;
+      if (focusApi) {
+        try { focusApi.closeDialog(dialog); } finally { finishClose(); }
+      } else {
+        finishClose();
+        const target = requestedOpener?.isConnected ? requestedOpener : resolveFallbackFocus();
+        target?.focus?.();
+      }
+    };
+    closeActiveCartDrawer = closeDrawer;
+    backdrop.addEventListener('click', (e)=>{ if (e.target === backdrop) closeDrawer(); });
+    closeButton.addEventListener('click', closeDrawer);
+    if (focusApi) {
+      dialog.setAttribute('aria-modal', 'true');
+      try {
+        focusApi.openDialog(dialog, {
+          initialFocus: closeButton,
+          opener: requestedOpener,
+          fallbackFocus: resolveFallbackFocus,
+          background: Array.from(document.body.children).filter(el => el !== backdrop),
+          onClose: finishClose
+        });
+      } catch (_) {
+        // Unwind a partially registered modal before removing its backdrop.
+        closeDrawer();
+        return;
+      }
+    }
+
     listEl.addEventListener('click', (e)=>{
       const btn = e.target.closest('button'); if (!btn) return;
       const itemEl = btn.closest('.cart-item'); const key = itemEl?.getAttribute('data-key');
