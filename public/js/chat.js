@@ -20,6 +20,48 @@ try {
     const chatTitle = document.getElementById('chatTitle');
     const suggestedQuestions = document.getElementById('suggestedQuestions');
     const customStyles = document.getElementById('customStyles');
+    // Public chat chrome only. Existing URLs stay Arabic; language never
+    // changes merchant content, API requests, visitor IDs or AI replies.
+    const englishChrome = urlParams.get('lang') === 'en';
+    const chrome = englishChrome ? {
+      title: 'Chat', status: 'Live chat', attach: 'Attach image',
+      placeholder: 'Type your message here...', send: 'Send', logo: 'Bot logo',
+      loadFailed: 'Unable to load the page. Please try again later.',
+      gone: 'This page is no longer available.',
+      unavailable: 'The assistant is currently unavailable. You can read the conversation, but cannot send new messages.',
+      unavailablePlaceholder: 'Assistant currently unavailable',
+      feedbackSaved: type => 'Feedback recorded: ' + (type === 'like' ? 'Like' : 'Dislike'),
+      feedbackFailed: 'Unable to record feedback. Please try again.',
+      openLink: 'Open link ', replyFallback: 'Bot reply',
+      replyError: 'Sorry, an error occurred while processing your message.',
+      imageError: 'Sorry, an error occurred while processing the image.',
+      like: 'Like', dislike: 'Dislike'
+    } : {
+      title: 'صفحة الدردشة', status: 'دردشة مباشرة', attach: 'إرفاق صورة',
+      placeholder: 'اكتب رسالتك هنا...', send: 'إرسال', logo: 'شعار الوكيل',
+      loadFailed: 'تعذر تحميل الصفحة، حاول مرة أخرى لاحقًا.',
+      gone: 'هذه الصفحة لم تعد متاحة.',
+      unavailable: 'الوكيل غير متاح حاليًا، يمكنك قراءة المحادثة لكن لا يمكن إرسال رسائل جديدة.',
+      unavailablePlaceholder: 'الوكيل غير متاح حاليًا',
+      feedbackSaved: type => `تم تسجيل التقييم بنجاح: ${type === 'like' ? 'لايك' : 'ديسلايك'}`,
+      feedbackFailed: 'فشل في تسجيل التقييم، حاول مرة أخرى.',
+      openLink: 'اضغط هنا ', replyFallback: 'رد البوت',
+      replyError: 'عذرًا، حدث خطأ أثناء معالجة رسالتك.',
+      imageError: 'عذرًا، حدث خطأ أثناء معالجة الصورة.',
+      like: 'إعجاب', dislike: 'عدم إعجاب'
+    };
+    document.documentElement.lang = englishChrome ? 'en' : 'ar';
+    document.documentElement.dir = englishChrome ? 'ltr' : 'rtl';
+    document.title = chrome.title;
+    document.getElementById('chatStatusText').textContent = chrome.status;
+    const attachControl = document.getElementById('imageInputBtn');
+    attachControl.title = chrome.attach;
+    imageInput.setAttribute('aria-label', chrome.attach);
+    sendMessageBtn.title = chrome.send;
+    sendMessageBtn.setAttribute('aria-label', chrome.send);
+    messageInput.placeholder = chrome.placeholder;
+    messageInput.setAttribute('aria-label', chrome.placeholder);
+    chatLogo.alt = chrome.logo;
 
     let botId = '';
     let settings = {};
@@ -79,6 +121,7 @@ try {
       const resolvedInputText = settings?.colors?.inputTextColor || '#ffffff';
 
       chatTitle.textContent = settings.title || 'ZainBot AI Sales Agent';
+      if (englishChrome) chatTitle.dir = 'auto';
       chatTitle.style.color = resolvedTitleColor;
 
       const chatDefaultIcon = document.getElementById('chatDefaultIcon');
@@ -155,6 +198,7 @@ try {
           btn.type = 'button';
           btn.className = 'suggested-question';
           btn.textContent = q;
+          if (englishChrome) btn.dir = 'auto';
           btn.style.animationDelay = `${(idx * 0.12).toFixed(2)}s`;
           btn.addEventListener('click', () => {
             messageInput.value = q;
@@ -212,7 +256,10 @@ try {
         renderChatPageGone();
         return;
       }
-      chatMessages.innerHTML = '<p style="color: red;">تعذر تحميل الصفحة، حاول مرة أخرى لاحقًا.</p>';
+      const errorNotice = document.createElement('p');
+      errorNotice.style.color = 'red';
+      errorNotice.textContent = chrome.loadFailed;
+      chatMessages.replaceChildren(errorNotice);
       return;
     }
 
@@ -222,7 +269,7 @@ try {
       box.id = 'chatPageGone';
       box.setAttribute('role', 'status');
       box.style.cssText = 'padding:32px 20px; text-align:center; color:var(--text-muted, #9aa4b2); font-size:15px; line-height:1.7;';
-      box.textContent = 'هذه الصفحة لم تعد متاحة.';
+      box.textContent = chrome.gone;
       chatMessages.appendChild(box);
       const input = document.getElementById('messageInput');
       const send = document.getElementById('sendMessageBtn');
@@ -239,13 +286,13 @@ try {
       notice.id = 'chatAgentUnavailable';
       notice.setAttribute('role', 'status');
       notice.style.cssText = 'margin:12px 16px; padding:10px 14px; border-radius:10px; background:rgba(148,163,184,.12); color:var(--text-muted, #9aa4b2); font-size:13px; text-align:center;';
-      notice.textContent = 'الوكيل غير متاح حاليًا، يمكنك قراءة المحادثة لكن لا يمكن إرسال رسائل جديدة.';
+      notice.textContent = chrome.unavailable;
       const input = document.getElementById('messageInput');
       const send = document.getElementById('sendMessageBtn');
       const pill = input ? input.closest('.chat-input-pill') : null;
       if (pill && pill.parentNode) pill.parentNode.insertBefore(notice, pill);
       else chatMessages.appendChild(notice);
-      if (input) { input.disabled = true; input.placeholder = 'الوكيل غير متاح حاليًا'; }
+      if (input) { input.disabled = true; input.placeholder = chrome.unavailablePlaceholder; input.setAttribute('aria-label', chrome.unavailablePlaceholder); }
       if (send) send.disabled = true;
     }
 
@@ -285,10 +332,10 @@ try {
         });
 
         console.log(`✅ Feedback submitted: ${type} for message ID: ${messageId}`);
-        alert(`تم تسجيل التقييم بنجاح: ${type === 'like' ? 'لايك' : 'ديسلايك'}`);
+        alert(chrome.feedbackSaved(type));
       } catch (err) {
         console.error('❌ خطأ في إرسال التقييم:', err);
-        alert('فشل في تسجيل التقييم، حاول مرة أخرى.');
+        alert(chrome.feedbackFailed);
       }
     }
 
@@ -322,7 +369,7 @@ try {
           anchor.target = '_blank';
           anchor.rel = 'noopener noreferrer';
           anchor.className = 'link-button';
-          anchor.appendChild(document.createTextNode('اضغط هنا '));
+          anchor.appendChild(document.createTextNode(chrome.openLink));
           const icon = document.createElement('i');
           icon.className = 'fas fa-external-link-alt';
           anchor.appendChild(icon);
@@ -347,6 +394,7 @@ try {
 
       const userMessageDiv = document.createElement('div');
       userMessageDiv.className = 'message user-message';
+      if (englishChrome) userMessageDiv.dir = 'auto';
       if (isImage && imageData) {
         const img = document.createElement('img');
         img.src = imageData.thumbUrl;
@@ -392,9 +440,10 @@ try {
         const messageId = `msg_${messageCounter++}`;
         const botMessageDiv = document.createElement('div');
         botMessageDiv.className = 'message bot-message';
+        if (englishChrome) botMessageDiv.dir = 'auto';
         botMessageDiv.setAttribute('data-message-id', messageId);
 
-        const replyHtml = convertLinksToButtons(response.reply || 'رد البوت');
+        const replyHtml = convertLinksToButtons(response.reply || chrome.replyFallback);
         botMessageDiv.innerHTML = replyHtml;
 
         const feedbackButtons = document.createElement('div');
@@ -402,12 +451,14 @@ try {
 
         const goodBtn = document.createElement('button');
         goodBtn.className = 'feedback-btn good';
+        goodBtn.setAttribute('aria-label', chrome.like);
         goodBtn.setAttribute('data-message-id', messageId);
         goodBtn.setAttribute('data-message-content', response.reply || 'رد البوت');
         goodBtn.appendChild(document.createTextNode('👍'));
 
         const badBtn = document.createElement('button');
         badBtn.className = 'feedback-btn bad';
+        badBtn.setAttribute('aria-label', chrome.dislike);
         badBtn.setAttribute('data-message-id', messageId);
         badBtn.setAttribute('data-message-content', response.reply || 'رد البوت');
         badBtn.appendChild(document.createTextNode('👎'));
@@ -436,7 +487,7 @@ try {
         console.error('❌ خطأ في إرسال الرسالة:', err);
         const errorMessageDiv = document.createElement('div');
         errorMessageDiv.className = 'message bot-message';
-        errorMessageDiv.appendChild(document.createTextNode('عذرًا، حدث خطأ أثناء معالجة رسالتك.'));
+        errorMessageDiv.appendChild(document.createTextNode(chrome.replyError));
         chatMessages.appendChild(errorMessageDiv);
         chatMessages.scrollTop = chatMessages.scrollHeight;
       }
@@ -467,7 +518,7 @@ try {
           console.error('❌ خطأ في معالجة الصورة:', err);
           const errorMessageDiv = document.createElement('div');
           errorMessageDiv.className = 'message bot-message';
-          errorMessageDiv.appendChild(document.createTextNode('عذرًا، حدث خطأ أثناء معالجة الصورة.'));
+          errorMessageDiv.appendChild(document.createTextNode(chrome.imageError));
           chatMessages.appendChild(errorMessageDiv);
           chatMessages.scrollTop = chatMessages.scrollHeight;
         }
