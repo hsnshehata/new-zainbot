@@ -61,17 +61,28 @@
       ' <span style="background:#dc2626;color:#fff;border-radius:8px;padding:1px 7px;font-size:12px;font-weight:700">-' + esc(sale.pct) + '%</span></div>';
   }
   function outOfStock(p){ return !!p && p.stockTracked !== false && Number(p.stock ?? 0) <= 0; }
+  // The shared locale module is deliberately not loaded by store-landing yet.
+  // Default and stale-cache behavior is byte-equivalent to the old Arabic
+  // stock labels; inventoryNotice keeps its previous document.lang fallback.
+  function storefrontText(key,values,fallback){
+    const locale = window.StorefrontLocale;
+    const language = /^en(?:-|$)/i.test(document.documentElement?.lang || '') ? 'en' : 'ar';
+    if (locale && typeof locale.create === 'function') {
+      try { return locale.create(language).t(key,values); } catch (_) { /* Mixed cache fallback. */ }
+    }
+    return typeof fallback === 'function' ? fallback(language) : fallback;
+  }
   function stockLabel(p){
     if (!p || p.stockTracked === false) return '';
     const n = Number(p.stock ?? 0);
-    if (n <= 0) return '<div style="color:#b91c1c;font-weight:700;font-size:13px">نفد المخزون</div>';
-    if (n <= 5) return '<div style="color:#b45309;font-weight:600;font-size:13px">باقي ' + esc(n) + ' فقط</div>';
+    if (n <= 0) return '<div style="color:#b91c1c;font-weight:700;font-size:13px">' + esc(storefrontText('outOfStock',{},'نفد المخزون')) + '</div>';
+    if (n <= 5) return '<div style="color:#b45309;font-weight:600;font-size:13px">' + esc(storefrontText('lowStock',{count:n},'باقي ' + n + ' فقط')) + '</div>';
     return '';
   }
   function inventoryNotice(){
-    return /^en(?:-|$)/i.test(document.documentElement.lang || '')
+    return storefrontText('unconfirmedQuantity',{}, language => language === 'en'
       ? 'Quantity is unconfirmed in the connected store. Confirm quantity before ordering.'
-      : 'الكمية غير مؤكدة في المتجر المتصل. يلزم تأكيدها قبل الشراء.';
+      : 'الكمية غير مؤكدة في المتجر المتصل. يلزم تأكيدها قبل الشراء.');
   }
-  window.StorefrontSafe = { saleInfo, priceBlock, outOfStock, stockLabel, esc, url, img, digits, tel, mail, color, token, inventoryNotice };
+  window.StorefrontSafe = { localeVersion: 'a6-20261230-r2', saleInfo, priceBlock, outOfStock, stockLabel, esc, url, img, digits, tel, mail, color, token, inventoryNotice };
 })();
