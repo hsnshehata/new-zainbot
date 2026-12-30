@@ -69,11 +69,11 @@
 
   // خريطة القوالب — الملفات الفعلية تعيش تحت /css و /js
   const TEMPLATE_ASSETS = {
-    layout1: { css: '/css/layout1.css?v=20261229-storefront-header', js: '/js/layout1.js?v=20261229-storefront-header', label: 'القالب الأول' },
-    layout2: { css: '/css/layout2.css?v=20261229-storefront-header', js: '/js/layout2.js?v=20261229-storefront-header', label: 'القالب الثاني' },
-    layout3: { css: '/css/layout3.css?v=20261229-storefront-header', js: '/js/layout3.js?v=20261229-storefront-header', label: 'القالب الثالث' },
+    layout1: { css: '/css/layout1.css?v=20261229-storefront-header', js: '/js/layout1.js?v=20261229-storefront-cart-dialog', label: 'القالب الأول' },
+    layout2: { css: '/css/layout2.css?v=20261229-storefront-header', js: '/js/layout2.js?v=20261229-storefront-cart-dialog', label: 'القالب الثاني' },
+    layout3: { css: '/css/layout3.css?v=20261229-storefront-header', js: '/js/layout3.js?v=20261229-storefront-cart-dialog', label: 'القالب الثالث' },
     // لا يوجد قالب رابع منشور؛ أي store محفوظ عليه layout4 يستخدم الأول
-    layout4: { css: '/css/layout1.css?v=20261229-storefront-header', js: '/js/layout1.js?v=20261229-storefront-header', label: 'القالب الأول' }
+    layout4: { css: '/css/layout1.css?v=20261229-storefront-header', js: '/js/layout1.js?v=20261229-storefront-cart-dialog', label: 'القالب الأول' }
   };
 
   async function bootstrap(){
