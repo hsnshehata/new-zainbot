@@ -3843,9 +3843,37 @@
     }
   };
 
+  // Share controls use the latest successfully loaded modal's existing link.
+  // Language is part of the URL only, never a saved bot or channel setting.
+  let chatPageShareUrl = null;
+  let chatPageShareGeneration = 0;
+  function getChatPageShareUrl(res, language = 'ar') {
+    if (!res || (!res.link && !res.linkId)) return null;
+    const value = res.link || `${window.location.origin}/chat/${encodeURIComponent(res.linkId)}`;
+    try {
+      const url = new URL(value, window.location.origin);
+      const parts = url.pathname.split('/').filter(Boolean);
+      if (parts[0] !== 'chat' || parts.length !== 2) return null;
+      if (language === 'en') url.searchParams.set('lang', 'en');
+      else if (url.searchParams.has('lang')) url.searchParams.delete('lang');
+      return url.href;
+    } catch (_) { return null; }
+  }
+  function updateChatPageShareControls(res) {
+    const ar = getChatPageShareUrl(res, 'ar');
+    const en = getChatPageShareUrl(res, 'en');
+    chatPageShareUrl = ar && en ? { ar, en } : null;
+    for (const id of ['copyChatPageLinkBtn', 'copyChatPageEnglishLinkBtn']) {
+      const btn = document.getElementById(id);
+      if (btn) btn.disabled = !chatPageShareUrl;
+    }
+  }
+
   window.openChatPageModal = async function(bot = null) {
     const targetBot = bot || currentBot;
-    if (!targetBot) return;
+    const shareGeneration = ++chatPageShareGeneration;
+    updateChatPageShareControls(null);
+    if (!targetBot?._id) return;
 
     const modal = document.getElementById('chatPageModal');
     if (!modal) return;
@@ -3869,6 +3897,7 @@
     try {
       document.getElementById('chatPageBotId').value = targetBot._id;
       const res = await apiFetch(`/api/chat-page/bot/${targetBot._id}`);
+      if (shareGeneration !== chatPageShareGeneration) return;
       if (res && (res.success || res.link)) {
         showCreatePanel(false);
         document.getElementById('chatPageId').value = res.chatPageId || '';
@@ -3916,6 +3945,7 @@
         document.getElementById('chatPageImageUploadEnabled').checked = res.imageUploadEnabled !== false;
 
         const liveLink = res.link || `${window.location.origin}/chat/${res.linkId}`;
+        if (shareGeneration === chatPageShareGeneration) updateChatPageShareControls(res);
         const liveLinkEl = document.getElementById('chatPageLiveLink');
         if (liveLinkEl) {
           liveLinkEl.href = liveLink;
@@ -3940,7 +3970,7 @@
       console.error('Error fetching chat page:', e);
     }
 
-    openChatPageDialog(opener);
+    if (shareGeneration === chatPageShareGeneration) openChatPageDialog(opener);
   };
 
   window.createChatPageForCurrentBot = async function() {
@@ -3968,10 +3998,9 @@
     }
   };
 
-  window.copyChatPageDirectLink = function() {
-    const linkEl = document.getElementById('chatPageLiveLink');
-    if (!linkEl) return;
-    const url = linkEl.href || linkEl.textContent;
+  window.copyChatPageDirectLink = function(language = 'ar') {
+    const url = chatPageShareUrl?.[language === 'en' ? 'en' : 'ar'];
+    if (!url) return;
     navigator.clipboard.writeText(url).then(() => {
       const t = translations[currentLanguage] || translations.en;
       alert(t.link_copied_ok || 'Link copied to clipboard!');
