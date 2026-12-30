@@ -731,9 +731,9 @@ test('storefront loader installs the shared focus primitive before all layouts',
   const source = fs.readFileSync(path.join(__dirname, '..', 'public/js/store-landing.js'), 'utf8');
   assert.ok(source.indexOf("loadScript('/js/ui-accessibility.js?") > -1);
   assert.ok(source.indexOf("loadScript('/js/ui-accessibility.js?") < source.indexOf('loadScript(assets.js)'));
-  assert.equal((source.match(/js: '\/js\/layout[123]\.js\?v=20261229-storefront-header'/g) || []).length, 4);
+  assert.equal((source.match(/js: '\/js\/layout[123]\.js\?v=20261229-storefront-cart-dialog'/g) || []).length, 4);
   const html = fs.readFileSync(path.join(__dirname, '..', 'public/landing.html'), 'utf8');
-  assert.match(html, /store-landing\.js\?v=20261229-storefront-header/);
+  assert.match(html, /store-landing\.js\?v=20261229-storefront-cart-dialog/);
 });
 
 for (const name of ['layout1', 'layout2', 'layout3']) {
@@ -884,3 +884,103 @@ for (const name of ['layout1', 'layout2', 'layout3']) {
     assert.equal(f.body.children.length, 1);
   });
 }
+
+// A3: execute the actual drawer body with the real helper and synthetic DOM.
+function cartFixture(n, doc, api, {enabled=true, nonempty=false}={}){
+  const source = fs.readFileSync(path.join(__dirname,'../public/js/layout'+n+'.js'),'utf8');
+  const code=source.slice(source.indexOf('let closeActiveCartDrawer = null;'),source.indexOf('  function productCard('));
+  const app=doc.body.appendChild(new FakeElement('main')), opener=app.appendChild(button());
+  opener.getClientRects=()=>[{}]; opener.focus();
+  let opened, renders=0;
+  doc.querySelector=selector=>selector==='.cart-drawer-backdrop' ? doc.body.children.find(el=>el.className==='cart-drawer-backdrop')||null:null;
+  doc.querySelectorAll=()=>[opener];
+  doc.getElementById=()=>app;
+  const target=(tag,attrs={})=>{
+    const el=new FakeElement(tag,attrs);el.handlers=new Map();
+    el.addEventListener=(k,fn)=>el.handlers.set(k,fn);
+    return el;
+  };
+  doc.createElement=()=>{
+    const outer=target('div'), dialog=outer.appendChild(target('aside',{role:'dialog','aria-labelledby':'storefront-cart-dialog-title'}));
+    const close=dialog.appendChild(target('button',{'data-close':'',type:'button'}));
+    const title=dialog.appendChild(target('span',{id:'storefront-cart-dialog-title'}));
+    const list=dialog.appendChild(target('div')), total=dialog.appendChild(target('strong')), checkout=dialog.appendChild(target('div'));
+    const controls=new Map();
+    checkout.querySelector=k=>{
+      if(!controls.has(k)) controls.set(k, target('button'));
+      return controls.get(k);
+    };
+    if(nonempty) checkout.appendChild(checkout.querySelector('#coStart'));
+    outer.dialog=dialog;outer.close=close;outer.checkout=checkout;outer.total=total;outer.title=title;
+    outer.querySelector=k=>({'.cart-drawer':dialog,'[data-close]':close,'.cart-list':list,'.cart-total .t':total,'.checkout-area':checkout})[k];
+    let markup='';
+    Object.defineProperty(outer,'innerHTML',{get:()=>markup,set:v=>{
+      assert.match(v,/<aside class="cart-drawer" role="dialog" aria-labelledby="storefront-cart-dialog-title">/);
+      assert.match(v,/<span id="storefront-cart-dialog-title">سلة المشتريات<\/span>/);
+      markup=v;
+    }});
+    opened=outer;return outer;
+  };
+  const store={_id:'synthetic',adminConfig:{enableCart:enabled}};
+  const funcs=new Function('document','window','STORE_REF','localStorage','readCart','writeCart','renderCartList',code+'\nreturn { openCartDrawer, toggle(){ if(closeActiveCartDrawer) closeActiveCartDrawer(); else openCartDrawer({currentTarget:document.activeElement}); } };')(
+    doc,{ZainBotA11y:api},store,{getItem:()=>null},()=>({}),()=>assert.fail('fixture must not mutate cart'),()=>{renders++;return {items:nonempty?[{p:{_id:'demo'},qty:1}]:[],total:nonempty?20:0,currency:'EGP'};});
+  return {app,opener,open:()=>funcs.openCartDrawer({currentTarget:opener}),toggle:funcs.toggle,current:()=>opened,renders:()=>renders};
+}
+for(const n of [1,2,3]){
+  test('A3 layout'+n+' real drawer/helper: empty trap, duplicate, Escape, button/backdrop and toggle',()=>{
+    const {doc,api,restore}=install();
+    try{
+      const f=cartFixture(n,doc,api); f.open(); let a=f.current();
+      assert.equal(a.dialog.getAttribute('aria-modal'),'true');
+      assert.equal(a.checkout.innerHTML,'');assert.equal(a.total.textContent,'0.00 EGP');
+      assert.equal(doc.activeElement,a.close);assert.equal(f.app.inert,true);
+      f.open();assert.equal(f.renders(),1);assert.equal(f.current(),a);
+      assert.equal(doc.keydown(a.close,{key:'Tab'}).defaultPrevented,true);
+      assert.equal(doc.keydown(a.close,{key:'Tab',shiftKey:true}).defaultPrevented,true);
+      doc.keydown(a.close,{key:'Escape'});assert.equal(a.isConnected,false);assert.equal(doc.activeElement,f.opener);assert.equal(f.app.inert,false);
+      for(const method of ['button','backdrop','toggle']){
+        f.open();a=f.current();
+        if(method==='button')a.close.handlers.get('click')();
+        else if(method==='backdrop')a.handlers.get('click')({target:a});
+        else f.toggle();
+        assert.equal(a.isConnected,false);assert.equal(doc.activeElement,f.opener);
+        assert.equal(doc.listenerCount('keydown'),0);
+      }
+    }finally{restore();}
+  });
+  test('A3 layout'+n+' nonempty: visible checkout, keyboard wrapping and no order',()=>{
+    const {doc,api,restore}=install();
+    try{
+      const f=cartFixture(n,doc,api,{nonempty:true});f.open();const a=f.current(), checkout=a.checkout.querySelector('#coStart');
+      assert.match(a.checkout.innerHTML,/إكمال الطلب/);assert.equal(a.total.textContent,'20.00 EGP');
+      doc.keydown(a.close,{key:'Tab',shiftKey:true});assert.equal(doc.activeElement,checkout);
+      doc.keydown(checkout,{key:'Tab'});assert.equal(doc.activeElement,a.close);
+      doc.keydown(a.close,{key:'Escape'});assert.equal(doc.activeElement,f.opener);
+    }finally{restore();}
+  });
+  test('A3 layout'+n+' mixed cache and disabled cart',()=>{
+    const {doc,restore}=install();
+    try{
+      const off=cartFixture(n,doc,null,{enabled:false});off.open();assert.equal(off.renders(),0);
+      const f=cartFixture(n,doc,{openDialog(){assert.fail('partial API');}});f.open();const a=f.current();
+      assert.equal(a.dialog.getAttribute('aria-modal'),null);a.close.handlers.get('click')();
+      assert.equal(a.isConnected,false);assert.equal(doc.activeElement,f.opener);
+    }finally{restore();}
+  });
+}
+test('A3 actual drawer with shared stack: covering dialog closes first, then restores cart opener',()=>{
+  const {doc,api,restore}=install();
+  try{
+    const f=cartFixture(1,doc,api);f.open();const a=f.current();
+    const product=doc.body.appendChild(dialogWith(button()));
+    api.openDialog(product,{opener:a.close,background:[f.app,a],onClose:()=>product.remove()});
+    doc.keydown(product.children[0],{key:'Escape'});
+    assert.equal(product.isConnected,false);assert.equal(a.isConnected,true);assert.equal(doc.activeElement,a.close);assert.equal(f.app.inert,true);
+    doc.keydown(a.close,{key:'Escape'});
+    assert.equal(a.isConnected,false);assert.equal(doc.activeElement,f.opener);assert.equal(f.app.inert,false);
+  }finally{restore();}
+});
+test('layout3 cart utility toggle shares drawer lifecycle, not raw removal',()=>{
+  const s=fs.readFileSync(path.join(__dirname,'../public/js/layout3.js'),'utf8');
+  assert.match(s,/goCartBtn\.addEventListener\('click', \(event\)=>\{\s*if \(closeActiveCartDrawer\)\{ closeActiveCartDrawer\(\); \}\s*else \{ openCartDrawer\(event\); \}/);
+});
