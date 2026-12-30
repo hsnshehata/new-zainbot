@@ -4860,6 +4860,7 @@
             ? document.activeElement
             : undefined,
           background: document.querySelector('.db-wrapper'),
+          initialFocus: document.getElementById('agentForm')?.dataset.createStep === 'basics' ? document.getElementById('agentName') : undefined,
           onClose: () => agentModal.classList.remove('active'),
         });
       }
@@ -4879,6 +4880,38 @@
       agentModal.classList.remove('active');
     }
   };
+  // Create only: review existing controls before enabling the original save.
+  function setAgentCreateStep(step, moveFocus = false) {
+    const form = document.getElementById('agentForm');
+    const basics = document.getElementById('agentCreateBasicsIntro');
+    const review = document.getElementById('agentCreateReviewIntro');
+    const advanced = document.getElementById('agentCreateAdvanced');
+    const next = document.getElementById('agentCreateNext');
+    const back = document.getElementById('agentCreateBack');
+    const save = form?.querySelector('[type="submit"]');
+    // Older cached markup has no wizard; preserve its original form.
+    if (!form || !basics || !review || !advanced || !next || !back || !save) return;
+    if (step === 'edit') delete form.dataset.createStep;
+    else form.dataset.createStep = step;
+    basics.hidden = step !== 'basics';
+    review.hidden = step !== 'review';
+    advanced.hidden = step === 'basics';
+    next.hidden = step !== 'basics';
+    back.hidden = step !== 'review';
+    save.hidden = step === 'basics';
+    if (moveFocus) {
+      const target = step === 'review' ? review : document.getElementById('agentName');
+      target?.focus();
+    }
+  }
+
+  function advanceAgentCreate() {
+    const form = document.getElementById('agentForm');
+    const name = document.getElementById('agentName');
+    if (form?.dataset.createStep !== 'basics' || !name || !name.reportValidity()) return;
+    setAgentCreateStep('review', true);
+  }
+
   function openAgentModal(bot = null) {
     const form = document.getElementById('agentForm');
     if (!agentModal || !form) return;
@@ -5003,6 +5036,7 @@
     }
 
     enforceToolAndSkillTierLimits();
+    setAgentCreateStep(bot ? 'edit' : 'basics');
     openAgentDialog();
   }
 
@@ -5031,8 +5065,14 @@
 
   document.getElementById('createAgentBtn')?.addEventListener('click', () => openAgentModal());
   document.querySelectorAll('.agent-modal-close').forEach((button) => button.addEventListener('click', () => closeAgentDialog()));
+  document.getElementById('agentCreateNext')?.addEventListener('click', advanceAgentCreate);
+  document.getElementById('agentCreateBack')?.addEventListener('click', () => {
+    const form = document.getElementById('agentForm');
+    if (form?.dataset.createStep === 'review' && !form.querySelector('[type="submit"]')?.disabled) setAgentCreateStep('basics', true);
+  });
   document.getElementById('agentForm')?.addEventListener('submit', async (event) => {
     event.preventDefault();
+    if (document.getElementById('agentForm')?.dataset.createStep === 'basics') return;
     const id = document.getElementById('agentId').value;
     const splitValues = (value, separator) => value.split(separator).map((item) => item.trim()).filter(Boolean);
 

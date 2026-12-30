@@ -851,6 +851,10 @@
       gap: 12px;
     }
 
+    #agentForm .agent-create-step[hidden] { display: none !important; }
+    #agentForm[data-create-step] .db-modal-footer { flex-wrap: wrap; }
+    #agentForm[data-create-step] .agent-create-intro { margin: 0 0 16px; color: var(--text); }
+
     /* Responsive adjustments */
     @media (max-width: 991px) {
       .db-sidebar {
@@ -2986,12 +2990,15 @@
       <form id="agentForm">
         <div class="db-modal-body">
           <input id="agentId" type="hidden" />
+          <p id="agentCreateBasicsIntro" class="agent-create-step agent-create-intro" data-i18n="agent_create_basics_intro" hidden>Step 1 of 2: Add the basics. You will review all settings before saving.</p>
+          <p id="agentCreateReviewIntro" class="agent-create-step agent-create-intro" data-i18n="agent_create_review_intro" tabindex="-1" hidden>Step 2 of 2: Review the basics, enabled tools, skills and reply settings before saving.</p>
           <div class="db-responsive-grid" style="display:grid; grid-template-columns:1fr 1fr; gap:14px;">
             <div class="form-group"><label for="agentName" data-i18n="agent_name">Agent name</label><input id="agentName" class="form-control" required minlength="2" maxlength="80" /></div>
             <div class="form-group"><label for="agentType" data-i18n="agent_role">Agent role</label><select id="agentType" class="form-control"><option value="customer_support" data-i18n="agent_role_support">Customer support</option><option value="sales" data-i18n="agent_role_sales">Sales</option><option value="lead_qualification" data-i18n="agent_role_leads">Lead qualification</option><option value="custom" data-i18n="agent_role_custom">Custom</option></select></div>
           </div>
           <div class="form-group"><label for="agentDescription" data-i18n="agent_description">Description</label><input id="agentDescription" class="form-control" maxlength="500" placeholder="What this agent is responsible for" data-i18n-placeholder="agent_description_placeholder" /></div>
           <div class="form-group"><label for="agentWelcomeMessage" data-i18n="agent_welcome_message">Welcome message</label><textarea id="agentWelcomeMessage" class="form-control" rows="2" maxlength="500"></textarea></div>
+          <div id="agentCreateAdvanced" class="agent-create-step">
           <div class="form-group"><label for="agentInstructions" data-i18n="agent_instructions">Instructions</label><textarea id="agentInstructions" class="form-control" rows="7" maxlength="12000" placeholder="Tone, source of truth, do-not-do rules, and escalation behavior" data-i18n-placeholder="agent_instructions_placeholder"></textarea></div>
           <div class="form-group"><label for="agentObjectives" data-i18n="agent_objectives">Objectives</label><textarea id="agentObjectives" class="form-control" rows="3" placeholder="One objective per line" data-i18n-placeholder="agent_objectives_placeholder"></textarea></div>
           <div class="form-group"><label for="agentHandoffKeywords" data-i18n="agent_handoff_keywords">Human handoff keywords</label><input id="agentHandoffKeywords" class="form-control" placeholder="human, manager, complaint" data-i18n-placeholder="agent_handoff_placeholder" /></div>
@@ -3149,8 +3156,9 @@
           </div>
 
           <label style="display:flex; align-items:center; gap:8px; margin-top:12px;"><input id="agentAutoReplyEnabled" type="checkbox" checked /> <span data-i18n="agent_auto_reply">AI auto-reply enabled</span></label>
+          </div>
         </div>
-        <div class="db-modal-footer"><button class="btn btn-secondary btn-sm agent-modal-close" type="button" data-i18n="btn_cancel">Cancel</button><button class="btn btn-primary btn-sm" type="submit" data-i18n="agent_save">Save agent</button></div>
+        <div class="db-modal-footer"><button class="btn btn-secondary btn-sm agent-modal-close" type="button" data-i18n="btn_cancel">Cancel</button><button id="agentCreateBack" class="btn btn-secondary btn-sm agent-create-step" type="button" data-i18n="agent_create_back" hidden>Back</button><button id="agentCreateNext" class="btn btn-primary btn-sm agent-create-step" type="button" data-i18n="agent_create_next" hidden>Review settings</button><button class="btn btn-primary btn-sm agent-create-step" type="submit" data-i18n="agent_save">Save agent</button></div>
       </form>
     </div>
   </div>
@@ -3740,9 +3748,9 @@
   <!-- Point 22: the store suite is its own chunk, loaded on first use of the
        Store tab by js/dashboard-lazy.js. -->
   <script src="js/dashboard-lazy.js?v=20261219-lazy"></script>
-  <script src="js/dashboard-translations.js?v=20261229-chat-share-lang"></script>
+  <script src="js/dashboard-translations.js?v=20261229-agent-create-review"></script>
   <script src="js/inbox-window.js?v=20261219-window-off"></script>
-  <script src="js/dashboard_new.js?v=20261229-chat-share-lang"></script>
+  <script src="js/dashboard_new.js?v=20261229-agent-create-review"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
