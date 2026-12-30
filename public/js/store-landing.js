@@ -128,11 +128,21 @@
       // بناء الواجهة
       api.render({ container, store, categories, products, bestsellers });
 
-      // لو في منتج مطلوب من الكويري، اعرض صفحة المنتج
+      // لو في منتج مطلوب من الكويري، اعرضه أو وضّح أنه تعذر عرضه.
       if (requestedProductId && typeof api.showProduct === 'function'){
-        const prod = products.find(p => String(p._id) === String(requestedProductId));
+        const prod = (Array.isArray(products) ? products : []).find(p => p && p._id != null && String(p._id) === String(requestedProductId));
         if (prod) {
           api.showProduct(prod, { store });
+        } else {
+          const notice = document.createElement('p');
+          notice.id = 'product-link-notice';
+          notice.tabIndex = -1;
+          notice.textContent = 'تعذر عرض المنتج المطلوب حاليًا. يمكنك متابعة تصفح منتجات المتجر.';
+          notice.style.cssText = 'margin:16px; padding:12px 16px; border:1px solid #d1d5db; border-radius:10px; background:#f9fafb; color:#1f2937; text-align:center; scroll-margin-block-start:8rem;';
+          const anchor = container.querySelector('.hero-header') || container.firstElementChild;
+          if (anchor) anchor.after(notice);
+          else container.prepend(notice);
+          notice.focus();
         }
       }
 
