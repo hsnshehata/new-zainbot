@@ -17,6 +17,7 @@
       retry: 'Try again',
       create_title: 'Create your store',
       create_desc: 'Pick a name and a link. You can change everything later. Free plan: 1 store and up to 50 products.',
+      create_notice: 'Once created, your store has a public link. Cart and checkout start enabled; you can turn them off later in Store settings.',
       name: 'Store name',
       link: 'Store link (English letters, numbers, - or _, at least 4)',
       link_help: 'Your store will open at',
@@ -61,6 +62,7 @@
       retry: 'إعادة المحاولة',
       create_title: 'أنشئ متجرك',
       create_desc: 'اختر اسمًا ورابطًا. تقدر تغيّر كل شيء لاحقًا. الخطة المجانية: متجر واحد وحتى 50 منتجًا.',
+      create_notice: 'بعد الإنشاء، سيكون رابط متجرك عامًا. تبدأ السلة وإتمام الطلب مفعَّلين، ويمكنك تعطيلهما لاحقًا من إعدادات المتجر.',
       name: 'اسم المتجر',
       link: 'رابط المتجر (حروف إنجليزية وأرقام و - أو _ بحد أدنى 4)',
       link_help: 'سيفتح متجرك على',
@@ -196,6 +198,7 @@
         field('storeWhatsapp', t('whatsapp'), '', 'inputmode="tel" dir="ltr" autocomplete="off"') +
         '<div style="display:grid;gap:6px;"><label for="storeLayout" style="font-size:13px;font-weight:600;">' + esc(t('layout')) + '</label>' +
         '<select id="storeLayout" class="form-control">' + layoutOptions('layout1') + '</select></div>' +
+        '<p style="color:var(--text-muted);font-size:13px;line-height:1.7;margin:0;">' + esc(t('create_notice')) + '</p>' +
         '<button type="submit" class="btn btn-primary" data-store-submit>' + esc(t('create')) + '</button>' +
         '<p data-store-msg aria-live="polite" style="min-height:1.4em;"></p></form>';
       var form = el.querySelector('[data-store-form]');
