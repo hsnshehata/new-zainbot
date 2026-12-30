@@ -86,6 +86,14 @@
       } catch (err) {
         void err;
       }
+      // A container hidden by a stylesheet class (`display:none`) carries no
+      // `hidden` attribute and no `aria-hidden`, so the attribute checks above
+      // miss it. Its controls are not tabbable in the browser either, and
+      // counting them as tab stops made the trap treat a hidden control as the
+      // last stop and let Tab escape the dialog.
+      if (isHiddenByStyle(node)) {
+        return true;
+      }
       node = node.parentNode || null;
     }
     return false;
