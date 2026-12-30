@@ -825,7 +825,7 @@
     const t = translations[currentLanguage] || translations.en;
     const snapshot = onboardingSnapshot;
     document.getElementById('onboardingProgress').textContent = snapshot?.status === 'ready'
-      ? t.onboard_progress.replace('{count}', Object.values(snapshot.steps).filter(Boolean).length)
+      ? ((snapshot.steps.tested && !snapshot.steps.connected && t.onboard_first_reply_complete) || t.onboard_progress).replace('{count}', Object.values(snapshot.steps).filter(Boolean).length)
       : snapshot?.status === 'empty' ? t.onboard_no_bot : snapshot?.status === 'error' ? t.onboard_unavailable : t.onboard_checking;
     const feedback = document.getElementById('onboardingFeedback');
     feedback.hidden = snapshot?.status === 'ready' || !snapshot;
@@ -839,7 +839,7 @@
       const step = guide.querySelector(`[data-step="${key}"]`);
       const done = snapshot?.status === 'ready' && snapshot.steps[key];
       step.dataset.state = done ? 'done' : 'pending';
-      step.querySelector('.onboarding-status').textContent = snapshot?.status === 'ready' ? (done ? t.onboard_done : t.onboard_todo) : '';
+      step.querySelector('.onboarding-status').textContent = snapshot?.status === 'ready' ? (done ? t.onboard_done : key === 'connected' ? (t.onboard_optional || t.onboard_todo) : t.onboard_todo) : '';
     }
   }
 
