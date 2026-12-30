@@ -26,7 +26,7 @@ body {
   flex-direction: column;
   justify-content: center;
   align-items: center;
-  direction: rtl;
+  direction: inherit;
 }
 
 .chat-container {
@@ -36,7 +36,7 @@ body {
   border-radius: 20px;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
   overflow: hidden;
-  direction: rtl;
+  direction: inherit;
   background-color: #0F172A;
   border: 2px solid rgba(255, 255, 255, 0.12);
   display: flex;
@@ -202,6 +202,10 @@ body {
   background-color: #1E293B;
   color: #ffffff;
 }
+
+/* Flip only the chrome geometry for explicitly English public chat. */
+html[dir="ltr"] .user-message { border-radius: 14px 14px 14px 0; }
+html[dir="ltr"] .bot-message { border-radius: 14px 14px 0 14px; }
 
 .message img {
   max-width: 100%;
