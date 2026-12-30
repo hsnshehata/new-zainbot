@@ -474,6 +474,7 @@
 
   // Tab switching handler
   function switchTab(tabId, opts) {
+    if (tabId !== 'page-overview') onboardingReturn = null;
     activeTab = tabId;
 
     // Update active tab class in menu
@@ -742,6 +743,7 @@
         || (preferredBot && isOwn(preferredBot) ? preferredBot : null)
         || bots.find(isOwn)
         || null;
+      if (onboardingReturn && !onboardingReturnMatches(onboardingReturn)) onboardingReturn = null;
       updateCrossTenantMarker();
       if (currentBot) {
         const picker = document.getElementById('workspaceTenantPicker');
@@ -807,6 +809,7 @@
 
   let onboardingSnapshot = null;
   let onboardingRun = 0;
+  let onboardingReturn = null;
   const guide = document.getElementById('onboardingGuide');
   async function loadOnboardingFaqs(botId) {
     const rules = [];
@@ -824,12 +827,17 @@
     if (!guide) return;
     const t = translations[currentLanguage] || translations.en;
     const snapshot = onboardingSnapshot;
+    const retry = document.getElementById('onboardRetry');
+    const canRetry = Boolean(retry && snapshot?.status === 'error' && currentBot?._id && String(snapshot.botId) === String(currentBot._id));
+    const errorText = (canRetry && t.onboard_read_failed) || t.onboard_unavailable;
+    const noReply = Boolean(snapshot?.status === 'ready' && snapshot.afterTest && !snapshot.steps.tested && t.onboard_no_reply_yet);
+    if (retry) retry.hidden = !canRetry;
     document.getElementById('onboardingProgress').textContent = snapshot?.status === 'ready'
       ? ((snapshot.steps.tested && !snapshot.steps.connected && t.onboard_first_reply_complete) || t.onboard_progress).replace('{count}', Object.values(snapshot.steps).filter(Boolean).length)
-      : snapshot?.status === 'empty' ? t.onboard_no_bot : snapshot?.status === 'error' ? t.onboard_unavailable : t.onboard_checking;
+      : snapshot?.status === 'empty' ? t.onboard_no_bot : snapshot?.status === 'error' ? errorText : t.onboard_checking;
     const feedback = document.getElementById('onboardingFeedback');
-    feedback.hidden = snapshot?.status === 'ready' || !snapshot;
-    feedback.textContent = snapshot?.status === 'empty' ? t.onboard_no_bot : snapshot?.status === 'error' ? t.onboard_unavailable : '';
+    feedback.hidden = (snapshot?.status === 'ready' && !noReply) || !snapshot;
+    feedback.textContent = snapshot?.status === 'empty' ? t.onboard_no_bot : snapshot?.status === 'error' ? errorText : noReply ? t.onboard_no_reply_yet : '';
     const personalize = document.getElementById('onboardPersonalize');
     personalize.textContent = snapshot?.status === 'empty' ? t.onboard_create : t.onboard_personalize_action;
     document.getElementById('onboardTrain').disabled = !currentBot;
@@ -883,7 +891,7 @@
     }
   }
 
-  async function loadOnboarding() {
+  async function loadOnboarding(afterTest = false) {
     if (!guide) return;
     const run = ++onboardingRun;
     const botId = currentBot?._id;
@@ -907,7 +915,7 @@
       if (trained && (!convRes?.success || !Array.isArray(convRes.data))) throw new Error('Conversation progress unavailable');
       if (run !== onboardingRun || String(currentBot?._id) !== String(botId)) return;
       const steps = window.ZainBotOnboarding.progress(botRes.data, rules, convRes?.data || [], channels);
-      onboardingSnapshot = { status: 'ready', steps, botId };
+      onboardingSnapshot = { status: 'ready', steps, botId, afterTest };
       recordOnboardingSteps(botId, steps);
       // Once completed, keep the guide available as a compact summary on return visits.
       if (Object.values(steps).every(Boolean) && guide.dataset.completedBot !== String(botId)) {
@@ -917,11 +925,47 @@
       renderOnboarding();
     } catch (err) {
       if (run !== onboardingRun || String(currentBot?._id) !== String(botId)) return;
-      onboardingSnapshot = { status: 'error' };
+      onboardingSnapshot = { status: 'error', botId, afterTest };
       renderOnboarding();
       console.warn('Could not load onboarding progress:', err);
     }
   }
+
+  // B7: only an explicit first-reply test arms one return refresh.
+  function onboardingReturnMatches(marker) {
+    return activeTab === 'page-overview' && currentBot?._id && String(currentBot._id) === marker.botId;
+  }
+  function markOnboardingAway() {
+    const marker = onboardingReturn;
+    if (!marker?.opened) return;
+    if (marker.preview?.closed && !marker.away) { onboardingReturn = null; return; }
+    marker.away = true;
+  }
+  function refreshOnboardingAfterTest() {
+    const marker = onboardingReturn;
+    if (!marker) return;
+    if (!onboardingReturnMatches(marker) || (marker.preview?.closed && !marker.away)) { onboardingReturn = null; return; }
+    if (!marker.opened || !marker.away || document.hidden || !document.hasFocus()) return;
+    onboardingReturn = null;
+    loadOnboarding(true);
+  }
+  window.addEventListener('blur', markOnboardingAway);
+  window.addEventListener('focus', refreshOnboardingAfterTest);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) markOnboardingAway();
+    else refreshOnboardingAfterTest();
+  });
+  // Same-tab popup fallback: bfcache retains the marker. A fresh page instead
+  // already runs its normal overview load; no extra persisted refresh marker.
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) refreshOnboardingAfterTest();
+  });
+  document.getElementById('onboardRetry')?.addEventListener('click', () => {
+    const snapshot = onboardingSnapshot;
+    if (activeTab !== 'page-overview' || !currentBot?._id || snapshot?.status !== 'error'
+        || String(snapshot.botId) !== String(currentBot._id)) return;
+    loadOnboarding(Boolean(snapshot.afterTest));
+  });
 
   document.getElementById('onboardConnect')?.addEventListener('click', () => {
     switchTab('page-channels', { focusHeading: true });
@@ -936,15 +980,32 @@
     document.getElementById('addFaqBtn')?.click();
   });
   document.getElementById('onboardTest')?.addEventListener('click', async () => {
-    if (!currentBot) return;
-    const preview = window.open('', '_blank');
-    if (preview) preview.opener = null;
+    if (!currentBot?._id || activeTab !== 'page-overview') return;
+    const previous = onboardingReturn;
+    const marker = { botId: String(currentBot._id), opened: false, away: false, preview: null };
+    onboardingReturn = marker;
+    if (previous && !previous.opened) previous.preview?.close();
+    let preview = null;
     try {
-      const url = await chatPageLink(currentBot._id, { create: true });
+      preview = window.open('', '_blank');
+      marker.preview = preview;
+      if (preview) preview.opener = null;
+      const url = await chatPageLink(marker.botId, { create: true });
+      if (onboardingReturn !== marker || !onboardingReturnMatches(marker)) {
+        preview?.close();
+        return;
+      }
+      if (!url || preview?.closed) throw new Error('Chat page unavailable');
+      marker.opened = true;
+      // Do not consume a return from the blank popup before chat is loaded.
+      marker.away = !preview || document.hidden || !document.hasFocus();
       if (preview) preview.location.href = url;
       else window.location.href = url;
     } catch (err) {
       preview?.close();
+      if (onboardingReturn !== marker) return;
+      onboardingReturn = null;
+      if (!onboardingReturnMatches(marker)) return;
       const feedback = document.getElementById('onboardingFeedback');
       feedback.hidden = false;
       feedback.textContent = (translations[currentLanguage] || translations.en).onboard_chat_unavailable;
@@ -4705,6 +4766,7 @@
 
   function refreshActiveBot(bot) {
     currentBot = bot;
+    if (onboardingReturn && !onboardingReturnMatches(onboardingReturn)) onboardingReturn = null;
     updateCrossTenantMarker();
     if (isForeignBot(bot)) {
       // Cross-tenant admin selection: intentional and session-scoped only.
