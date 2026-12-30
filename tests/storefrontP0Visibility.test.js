@@ -21,13 +21,13 @@ const layout3 = read('public/js/layout3.js');
 const lineWith = (source, needle) => source.split('\n').filter((line) => line.includes(needle));
 
 test('layout1 header cart icon is gated on enableCart', () => {
-  const lines = lineWith(layout1, '<div class="icon cart"');
+  const lines = lineWith(layout1, '<button type="button" class="icon cart"');
   assert.equal(lines.length, 1, 'exactly one header cart icon');
   assert.match(lines[0], /\$\{store\?\.adminConfig\?\.enableCart\?/, 'cart icon must be conditional');
 });
 
 test('layout2 header cart icon is gated on enableCart', () => {
-  const lines = lineWith(layout2, '<div class="icon cart"');
+  const lines = lineWith(layout2, '<button type="button" class="icon cart"');
   assert.equal(lines.length, 1);
   assert.match(lines[0], /\$\{store\?\.adminConfig\?\.enableCart\?/);
 });

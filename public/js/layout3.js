@@ -795,6 +795,11 @@
   }
 
   function applyFilters(root, ctx){
+    const favToggle = root.querySelector('.favs-toggle');
+    if (favToggle){
+      favToggle.classList.toggle('active', UI_STATE.showFavs);
+      favToggle.setAttribute('aria-pressed', String(UI_STATE.showFavs));
+    }
     const grid = root.querySelector('#products .featured-grid'); if (!grid) return;
     const title = root.querySelector('#products .section-title');
     const favs = readFavs();
@@ -1129,8 +1134,8 @@
             <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
             <input type="search" placeholder="ابحث عن منتج..." aria-label="بحث عن منتج" class="top-search">
           </div>
-          <button class="util-btn favs-toggle" aria-label="إظهار المفضلة"><i class="fa-regular fa-heart"></i></button>
-          ${store?.adminConfig?.enableCart?`<button class="util-btn go-cart" aria-label="عرض السلة"><i class="fa-solid fa-cart-shopping"></i><span class="badge" style="display:none">0</span></button>`:''}
+          <button type="button" class="util-btn favs-toggle" aria-label="المفضلة" aria-pressed="${UI_STATE.showFavs}"><i class="fa-regular fa-heart" aria-hidden="true"></i></button>
+          ${store?.adminConfig?.enableCart?`<button type="button" class="util-btn go-cart" aria-label="عرض السلة"><i class="fa-solid fa-cart-shopping" aria-hidden="true"></i><span class="badge" style="display:none">0</span></button>`:''}
           ${(store?.adminConfig?.supportWidget?.enabled && store?.adminConfig?.supportWidget?.chatLink)?`<button class="util-btn go-support" aria-label="الدعم"><i class="fa-solid fa-headset"></i></button>`:''}
         </div>
       </div>`;
@@ -1180,7 +1185,6 @@
       favToggleTop.addEventListener('click', ()=>{
         UI_STATE.showFavs = !UI_STATE.showFavs;
         UI_STATE.page = 1;
-        favToggleTop.classList.toggle('active', UI_STATE.showFavs);
         applyFilters(container, ctxView);
         container.querySelector('#products')?.scrollIntoView({ behavior:'smooth', block:'start' });
       });

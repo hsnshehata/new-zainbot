@@ -731,9 +731,9 @@ test('storefront loader installs the shared focus primitive before all layouts',
   const source = fs.readFileSync(path.join(__dirname, '..', 'public/js/store-landing.js'), 'utf8');
   assert.ok(source.indexOf("loadScript('/js/ui-accessibility.js?") > -1);
   assert.ok(source.indexOf("loadScript('/js/ui-accessibility.js?") < source.indexOf('loadScript(assets.js)'));
-  assert.equal((source.match(/js: '\/js\/layout[123]\.js\?v=20261229-storefront-focus'/g) || []).length, 4);
+  assert.equal((source.match(/js: '\/js\/layout[123]\.js\?v=20261229-storefront-header'/g) || []).length, 4);
   const html = fs.readFileSync(path.join(__dirname, '..', 'public/landing.html'), 'utf8');
-  assert.match(html, /store-landing\.js\?v=20261229-storefront-focus/);
+  assert.match(html, /store-landing\.js\?v=20261229-storefront-header/);
 });
 
 for (const name of ['layout1', 'layout2', 'layout3']) {

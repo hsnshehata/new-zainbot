@@ -8,6 +8,7 @@
 .header-classic nav a:hover { color: var(--primary-color); }
 .header-classic .icons { display:flex; gap:10px; align-items:center; }
 .header-classic .icons .icon { width:36px; height:36px; display:grid; place-items:center; border-radius:10px; background:#f3f4f6; color:#111827; position:relative; }
+.header-classic .icons button.icon { padding:0; margin:0; font:inherit; cursor:pointer; border:0; }
 .header-classic .icons .icon .badge { position:absolute; inset-inline-end:-6px; inset-block-start:-6px; background: var(--primary-color); color:#fff; border-radius:999px; padding:0 6px; font-size:11px; line-height:18px; height:18px; }
 .header-classic .icons .icon.active { background:#fee2e2; color:#dc2626; }
 
