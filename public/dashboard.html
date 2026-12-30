@@ -3339,10 +3339,12 @@
           <span style="font-size:12px; color:var(--text-muted); display:block;" data-i18n="chat_page_share_link">Direct Chat Page URL</span>
           <a id="chatPageLiveLink" href="#" target="_blank" style="color:var(--cyan); font-weight:700; font-size:13px; text-decoration:underline; word-break:break-all;">https://zainbot.com/chat/...</a>
         </div>
-        <div style="display:flex; gap:8px;">
-          <button type="button" id="copyChatPageLinkBtn" class="btn btn-secondary btn-sm" onclick="copyChatPageDirectLink()"><i class="fas fa-copy"></i> <span data-i18n="btn_copy_link">Copy Link</span></button>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" id="copyChatPageLinkBtn" class="btn btn-secondary btn-sm" onclick="copyChatPageDirectLink()" disabled><i class="fas fa-copy"></i> <span data-i18n="btn_copy_chat_ar">Copy Arabic link</span></button>
+          <button type="button" id="copyChatPageEnglishLinkBtn" class="btn btn-secondary btn-sm" onclick="copyChatPageDirectLink('en')" disabled><i class="fas fa-copy"></i> <span data-i18n="btn_copy_chat_en">Copy English link</span></button>
           <a id="openChatPageBtn" href="#" target="_blank" class="btn btn-primary btn-sm"><i class="fas fa-external-link-alt"></i> <span data-i18n="btn_open_chat">Open Chat</span></a>
         </div>
+        <p data-i18n="chat_page_share_language_hint" style="flex-basis:100%; margin:0; color:var(--text-muted); font-size:12px;">The link changes only the chat interface language, not the assistant's replies.</p>
       </div>
 
       <form id="chatPageForm">
@@ -3738,9 +3740,9 @@
   <!-- Point 22: the store suite is its own chunk, loaded on first use of the
        Store tab by js/dashboard-lazy.js. -->
   <script src="js/dashboard-lazy.js?v=20261219-lazy"></script>
-  <script src="js/dashboard-translations.js?v=20261229-connect-optional"></script>
+  <script src="js/dashboard-translations.js?v=20261229-chat-share-lang"></script>
   <script src="js/inbox-window.js?v=20261219-window-off"></script>
-  <script src="js/dashboard_new.js?v=20261229-connect-optional"></script>
+  <script src="js/dashboard_new.js?v=20261229-chat-share-lang"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
