@@ -73,6 +73,6 @@ test('layout3 hero favorites goes through shared filter state update',()=>{
 test('loader versions all three JS/CSS assets and layout4 alias',()=>{
   const s=read('public/js/store-landing.js');
   assert.equal((s.match(/css: '\/css\/layout[123]\.css\?v=20261229-storefront-header'/g)||[]).length,4);
-  assert.equal((s.match(/js: '\/js\/layout[123]\.js\?v=20261229-storefront-header'/g)||[]).length,4);
-  assert.match(read('public/landing.html'),/store-landing\.js\?v=20261229-storefront-header/);
+  assert.equal((s.match(/js: '\/js\/layout[123]\.js\?v=20261229-storefront-cart-dialog'/g)||[]).length,4);
+  assert.match(read('public/landing.html'),/store-landing\.js\?v=20261229-storefront-cart-dialog/);
 });
