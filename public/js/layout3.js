@@ -953,6 +953,22 @@
     } catch(_){ /* تجاهل أي خطأ */ }
   }
 
+  // Detail CTA ink: dark text when the button background is light, white when it is dark.
+  function detailButtonInk(background){
+    const lin = v => { v/=255; return v<=.03928 ? v/12.92 : Math.pow((v+.055)/1.055,2.4); };
+    const lum = (r,g,b)=> .2126*lin(r)+.7152*lin(g)+.0722*lin(b);
+    try {
+      const c = document.createElement('canvas'); c.width = c.height = 1;
+      const x = c.getContext('2d',{willReadFrequently:true});
+      x.fillStyle = '#ffffff'; x.fillStyle = background; x.fillRect(0,0,1,1);
+      const d = x.getImageData(0,0,1,1).data;
+      const L = lum(d[0],d[1],d[2]);
+      const onLight = 1.05/(L+.05);
+      const onDark = (L+.05)/(lum(11,18,32)+.05); // #0b1220
+      return onDark > onLight ? '#0b1220' : '#ffffff';
+    } catch(_) { return '#ffffff'; }
+  }
+
   function showProduct(p, options = {}){
     const images = [p.imageUrl, ...(Array.isArray(p.images) ? p.images : [])].filter(Boolean);
     const nowPrice = p.hasOffer && p.discountedPrice ? p.discountedPrice : p.price;
@@ -973,6 +989,8 @@
 
     const backdrop = document.createElement('div');
     backdrop.className = 'product-detail-backdrop';
+    const primary = (STORE_REF && STORE_REF.primaryColor) || getComputedStyle(document.documentElement).getPropertyValue('--primary-color').trim() || '#4f46e5';
+    backdrop.style.setProperty('--pd-btn-ink', detailButtonInk(primary));
     const normalizeValues = (vals)=>{
       try {
         const parts = Array.isArray(vals) ? vals : (typeof vals === 'string' ? [vals] : []);

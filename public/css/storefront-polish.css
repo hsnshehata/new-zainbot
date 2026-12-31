@@ -149,6 +149,10 @@ body[data-layout="layout3"] .product-card .price, body[data-layout="layout3"] .p
 body[data-layout="layout3"] .product-card .desc { color: #cbd5e1 !important; }
 body[data-layout="layout3"] .product-card .btn.btn-primary { border: 1px solid rgba(255,255,255,.28); background: var(--primary-color) !important; }
 body[data-layout="layout3"] .product-card .icon-btn { background: rgba(255,255,255,.08) !important; border-color: rgba(255,255,255,.16) !important; color: #fff; }
+/* Layout 3 detail panel is dark, so the generic light-panel desc colour above is unreadable there;
+   and the primary button's ink follows its background (dark ink on a light primary). */
+body[data-layout="layout3"] .product-detail .desc { color: #c8cfd8; }
+body[data-layout="layout3"] .product-detail .btn-primary { color: var(--pd-btn-ink, #fff) !important; }
 
 /* Image placeholder fallback keeps its box */
 img[data-ph-done] { object-fit: contain !important; background: #f2f4f7; }
