@@ -680,6 +680,21 @@
         </div>
       </div>
 
+      <details id="growthComparison" hidden style="margin:24px auto; padding:16px; border:1px solid currentColor; border-radius:12px;">
+        <summary data-i18n="growth_compare_title" style="cursor:pointer;font-weight:600;">Compare Growth plans</summary>
+        <div role="region" tabindex="0" data-i18n-aria="growth_compare_title" aria-label="Compare Growth plans" style="overflow-x:auto;margin-top:12px;">
+          <table style="width:100%;min-width:500px;border-collapse:collapse;text-align:start;">
+            <thead><tr>
+              <th scope="col" data-i18n="growth_compare_plan" style="padding:8px;">Plan</th>
+              <th scope="col" data-i18n="growth_compare_price" style="padding:8px;">Price</th>
+              <th scope="col" data-i18n="growth_compare_agents" style="padding:8px;">Agents</th>
+              <th scope="col" data-i18n="growth_compare_messages" style="padding:8px;">Messages</th>
+            </tr></thead>
+            <tbody id="growthComparisonRows"></tbody>
+          </table>
+        </div>
+      </details>
+
       <div class="pricing-payment reveal">
         <h3 data-i18n="pricing_payment_title">Manual activation — pay with Instapay or cash wallet</h3>
         <p data-i18n="pricing_payment_desc">Paid plans require manual activation. Create an account, then review payment instructions in Settings &amp; Billing before paying. Selecting a plan here does not activate it.</p>
@@ -809,7 +824,7 @@
     <i class="fas fa-arrow-up"></i>
   </button>
 
-  <script src="js/script.js?v=20261230-demo-emphasis"></script>
+  <script src="js/script.js?v=20261230-growth-compare"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
