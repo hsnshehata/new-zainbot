@@ -142,6 +142,7 @@
     var root = null;
     var ctx = { bot: null, lang: 'ar' };
     var state = { status: 'idle', store: null, error: '' };
+    var previewController = null;
     var linkTimer = null;
 
     function t(key) {
@@ -184,6 +185,10 @@
     }
 
     function render() {
+      // The panel's listeners live on document/select, not on the DOM we are
+      // about to replace, so drop the old controller before re-rendering.
+      if (previewController && previewController.detach) previewController.detach();
+      previewController = null;
       var el = getRoot();
       if (!el) return;
       el.setAttribute('dir', ctx.lang === 'ar' ? 'rtl' : 'ltr');
@@ -357,7 +362,7 @@
       });
 
       if (global.ZainBotStoreTemplatePreview && typeof global.ZainBotStoreTemplatePreview.attach === 'function') {
-        global.ZainBotStoreTemplatePreview.attach({
+        previewController = global.ZainBotStoreTemplatePreview.attach({
           button: el.querySelector('[data-store-template-preview-toggle]'),
           panel: el.querySelector('[data-store-template-preview-panel]'),
           select: el.querySelector('#storeLayout'),

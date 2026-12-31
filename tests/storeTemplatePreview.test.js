@@ -176,6 +176,9 @@ test('panel markup is bilingual, scalable and says it carries no store data', ()
   assert.match(en, /alt="Template 5 — Editorial — static template preview \(1280px\)"/);
   assert.match(en, /Mobile 390px/);
   assert.match(en, /Desktop 1280px/);
+  assert.match(en, /role="region"/, 'panel is a labelled region');
+  assert.match(en, /aria-labelledby="storeTemplatePreviewTitle"/);
+  assert.match(en, /id="storeTemplatePreviewTitle"/, 'the labelled heading exists');
   assert.match(en, /height:auto/, 'aspect ratio preserved on scale');
   assert.match(en, /max-width:100%/);
   assert.match(en, /not your store data/);
@@ -243,6 +246,20 @@ test('open/close toggles aria-expanded, focus and Escape without touching the se
   assert.equal(button.getAttribute('aria-expanded'), 'false');
 });
 
+test('re-attaching detaches the previous controller instead of stacking listeners', () => {
+  const doc = makeDoc();
+  const mod = loadModule(doc);
+  const first = mod.attach({ button: makeElement(doc, 'button'), panel: makeElement(doc, 'div'), select: makeSelect(doc, 'layout1'), lang: 'en', labels: LABELS });
+  assert.equal((doc.listeners.keydown || []).length, 1);
+  assert.equal(first.isOpen(), false);
+
+  const second = mod.attach({ button: makeElement(doc, 'button'), panel: makeElement(doc, 'div'), select: makeSelect(doc, 'layout2'), lang: 'ar', labels: LABELS });
+  assert.equal((doc.listeners.keydown || []).length, 1, 'no keydown listener leak on re-render');
+  assert.notEqual(second, first);
+  second.detach();
+  assert.equal((doc.listeners.keydown || []).length, 0, 'detach removes the document listener');
+});
+
 test('preview module never performs requests or imports storefront runtime', () => {
   const code = moduleSource.replace(/\/\/.*$/gm, '');
   assert.doesNotMatch(code, /\brequest\s*\(/, 'preview must not call request()');
@@ -271,6 +288,9 @@ test('the native select and the save payload are untouched', () => {
   }
   assert.match(storeSource, /var LAYOUTS = \['layout1', 'layout2', 'layout3', 'layout5', 'layout6'\];/,
     'the five layout keys are unchanged');
+
+  assert.match(storeSource, /previewController && previewController\.detach\) previewController\.detach\(\);/,
+    'render() detaches the previous preview controller before replacing the DOM');
 
   // The preview button must not be a submit button, and the panel must live
   // outside the <form> so nothing inside it can be submitted or serialized.

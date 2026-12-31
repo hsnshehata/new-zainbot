@@ -13,6 +13,10 @@
 
   var WIDTHS = [390, 1280];
 
+  // One live controller per document: a second attach() detaches the first, so
+  // re-rendering the settings page can never stack keydown listeners.
+  var active = null;
+
   // 5 layouts x 2 languages x 2 widths, shipped under public/img/store-templates.
   var ASSETS = {};
   ['layout1', 'layout2', 'layout3', 'layout5', 'layout6'].forEach(function (layout) {
@@ -71,7 +75,7 @@
         'style="display:block;width:100%;max-width:' + (width === 390 ? '260px' : '100%') + ';height:auto;border-radius:10px;border:1px solid rgba(255,255,255,0.12);background:rgba(0,0,0,0.25);">' +
         '</figure>';
     };
-    return '<div style="display:grid;gap:12px;" dir="' + (lang === 'ar' ? 'rtl' : 'ltr') + '">' +
+    return '<div role="region" aria-labelledby="storeTemplatePreviewTitle" style="display:grid;gap:12px;" dir="' + (lang === 'ar' ? 'rtl' : 'ltr') + '">' +
       '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">' +
       '<h4 id="storeTemplatePreviewTitle" style="margin:0;font-size:15px;">' + esc(labels.title || '') + ' — ' + esc(layoutLabel) + '</h4>' +
       '<button type="button" class="btn btn-secondary btn-sm" data-store-template-preview-close aria-label="' + esc(labels.close || '') + '">' +
@@ -92,6 +96,8 @@
   }
 
   function attach(options) {
+    if (active && active.detach) active.detach();
+    active = null;
     var button = options.button;
     var panel = options.panel;
     var select = options.select;
@@ -160,7 +166,7 @@
     if (select && select.addEventListener) select.addEventListener('change', onSelectChange);
     if (global.document && global.document.addEventListener) global.document.addEventListener('keydown', onKeydown);
 
-    return {
+    var controller = {
       open: openPanel,
       close: close,
       isOpen: function () { return open; },
@@ -168,8 +174,11 @@
       detach: function () {
         if (global.document && global.document.removeEventListener) global.document.removeEventListener('keydown', onKeydown);
         if (select && select.removeEventListener) select.removeEventListener('change', onSelectChange);
+        if (active === controller) active = null;
       }
     };
+    active = controller;
+    return controller;
   }
 
   global.ZainBotStoreTemplatePreview = {
