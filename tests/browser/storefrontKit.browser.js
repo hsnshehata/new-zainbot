@@ -146,11 +146,6 @@ async function main() {
         await gotoStore(page, base, 'kit-main');
 
         // stock 5: add six times, the cart must stop at five.
-        await page.evaluate(() => {
-          const cards = Array.from(document.querySelectorAll('[data-add]'));
-          const card = cards.find((b) => (b.getAttribute('data-cid') || '') && b.closest('[data-card], .stk-card, article'));
-          return cards.length;
-        });
         const stockFiveId = String(mainStore.products[0]._id);
         for (let i = 0; i < 6; i += 1) {
           await page.evaluate((id) => {
@@ -161,7 +156,21 @@ async function main() {
         const cartAfter = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '{}'), cartKey);
         const qty = Object.values(cartAfter).reduce((sum, n) => sum + Number(n || 0), 0);
         assert.equal(qty, 5, `${layout}: adding six of a five-stock product stops at five`);
-        assert.ok(toasts.some((m) => /أقصى كمية|Maximum available/.test(m)), `${layout}: the cap is announced`);
+        assert.ok(toasts.includes('أقصى كمية متاحة حالياً: 5'), `${layout}: the cap is announced in Arabic (${JSON.stringify(toasts)})`);
+
+        // the same guard exists inside the cart: five in the cart, one more is refused.
+        await page.click('[data-open-cart]');
+        await page.waitForSelector('[data-cart-list] [data-act="inc"]');
+        await page.click('[data-cart-list] [data-act="inc"]');
+        await new Promise((r) => setTimeout(r, 300));
+        const cartLevel = await page.evaluate(() => ({
+          qty: (document.querySelector('[data-cart-list] .stk-qty span') || {}).textContent || '',
+          total: (document.querySelector('[data-cart-total]') || {}).textContent || '',
+        }));
+        assert.equal(cartLevel.qty.trim(), '5', `${layout}: the in-cart increase cannot pass the stock cap`);
+        assert.ok(toasts.filter((m) => m === 'أقصى كمية متاحة حالياً: 5').length >= 2,
+          `${layout}: the in-cart cap is announced as well`);
+        await page.evaluate(() => { const b = document.querySelector('.stk-cart-close, [data-cart-close]'); if (b) b.click(); });
 
         // out of stock: nothing is added.
         const zeroId = String(mainStore.products[1]._id);
@@ -177,8 +186,8 @@ async function main() {
           return b ? { disabled: !!b.disabled || b.getAttribute('aria-disabled') === 'true', label: b.textContent } : null;
         }, zeroId);
         assert.ok(zeroBtn && zeroBtn.disabled, `${layout}: the out-of-stock button is disabled`);
-        assert.match(zeroBtn.label, /نفد المخزون|Out of stock/, `${layout}: the out-of-stock label is shown`);
-        assert.ok(toasts.some((m) => /غير متوفر|not available/i.test(m)) || zeroBtn.disabled, `${layout}: out of stock never silently adds`);
+        assert.equal(zeroBtn.label.trim(), 'نفد المخزون', `${layout}: the out-of-stock label is Arabic`);
+        assert.ok(zeroBtn.disabled, `${layout}: out of stock never silently adds`);
 
         // untracked stock: never added, always asks for confirmation.
         const untrackedId = String(mainStore.products[2]._id);
@@ -192,8 +201,9 @@ async function main() {
           const b = document.querySelector(`[data-add="${id}"]`);
           return b ? { disabled: !!b.disabled || b.getAttribute('aria-disabled') === 'true' } : null;
         }, untrackedId);
-        assert.ok(toasts.some((m) => /غير مؤكدة|unconfirmed/i.test(m)),
-          `${layout}: untracked stock is refused with a confirmation message (button enabled=${untrackedState ? !untrackedState.disabled : 'missing'})`);
+        assert.ok(toasts.includes('الكمية غير مؤكدة في المتجر المتصل. يلزم تأكيدها قبل الشراء.'),
+          `${layout}: untracked stock is refused with the exact Arabic confirmation message`);
+        assert.equal(untrackedState.disabled, false, `${layout}: the untracked control stays clickable and is refused at add time`);
         await page.close();
       }
 
@@ -264,8 +274,8 @@ async function main() {
           live: (document.querySelector('[data-live-total]') || {}).textContent || '',
           total: (document.querySelector('[data-cart-total]') || {}).textContent || '',
         }));
-        assert.doesNotMatch(afterCartChange.msg, /تم تطبيق|Code applied/, `${layout}: changing the cart drops the applied coupon message`);
-        assert.match(afterCartChange.msg, /إلغاء|أعد تطبيقه|cancelled|apply it again/i, `${layout}: the shopper is told the coupon was cancelled`);
+        assert.equal(afterCartChange.msg.trim(), 'تم إلغاء الكوبون بعد تغيير السلة، أعد تطبيقه',
+          `${layout}: the Arabic cancellation message is exact`);
         assert.equal(afterCartChange.live.trim(), afterCartChange.total.trim(), `${layout}: the displayed total goes back to the plain cart total`);
 
         // 4) a delayed response never overwrites a newer one
@@ -294,11 +304,20 @@ async function main() {
         await page.click('[data-open-cart]');
         await page.waitForSelector('[data-checkout] form');
         const english = await page.evaluate(() => ({
-          emptyOrList: (document.querySelector('[data-cart-list]') || {}).innerText || '',
+          list: (document.querySelector('[data-cart-list]') || {}).innerText || '',
           coupon: (document.querySelector('[data-checkout] form [name="coupon"]') || {}).placeholder || '',
+          incLabel: (document.querySelector('[data-cart-list] [data-act="inc"]') || {}).getAttribute ? document.querySelector('[data-cart-list] [data-act="inc"]').getAttribute('aria-label') : '',
+          rmLabel: (document.querySelector('[data-cart-list] [data-act="rm"]') || {}).getAttribute ? document.querySelector('[data-cart-list] [data-act="rm"]').getAttribute('aria-label') : '',
+          labels: Array.from(document.querySelectorAll('[data-checkout] form label > span')).map((el) => el.textContent.trim()),
+          payLabels: Array.from(document.querySelectorAll('[data-checkout] form .stk-pay label')).map((el) => el.textContent.trim()),
         }));
-        assert.match(english.coupon, /Discount code/, `${layout}: English cart strings when lang=en`);
-        assert.doesNotMatch(english.coupon, /كود الخصم/, `${layout}: no Arabic placeholder in the English cart`);
+        assert.equal(english.coupon.trim(), 'Discount code (optional)', `${layout}: exact English coupon placeholder`);
+        assert.equal(english.incLabel, 'Increase', `${layout}: exact English increase label`);
+        assert.equal(english.rmLabel, 'Remove', `${layout}: exact English remove label`);
+        assert.deepEqual(english.labels, ['Full name', 'Contact phone number', 'Email (optional)', 'Full address (city/area/street)'],
+          `${layout}: the checkout field labels are exactly English`);
+        assert.deepEqual(english.payLabels, ['Cash on delivery', 'Send the order on WhatsApp (confirm and pay by wallet or InstaPay)'],
+          `${layout}: the payment labels are exactly English`);
         await page.close();
       }
 
