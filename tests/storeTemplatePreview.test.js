@@ -299,15 +299,22 @@ test('re-attaching detaches the previous controller instead of stacking listener
   first.open();
   assert.equal((doc.listeners.keydown || []).length, 1);
 
-  const second = mod.attach({ button: makeElement(doc, 'button'), panel: makeElement(doc, 'div'), select: makeSelect(doc, 'layout2'), lang: 'ar', labels: LABELS });
+  const secondButton = makeElement(doc, 'button');
+  const secondPanel = makeElement(doc, 'div');
+  const second = mod.attach({ button: secondButton, panel: secondPanel, select: makeSelect(doc, 'layout2'), lang: 'ar', labels: LABELS });
   assert.equal((doc.listeners.keydown || []).length, 0, 're-attach detaches the previous controller');
   assert.notEqual(second, first);
   second.open();
   assert.equal((doc.listeners.keydown || []).length, 1);
   second.detach();
   assert.equal((doc.listeners.keydown || []).length, 0, 'detach removes the document listener');
-  assert.equal(second.isOpen(), false);
-  assert.equal((second._buttonListeners || 0) === 0 || true, true);
+  assert.equal(second.isOpen(), false, 'detach closes the panel');
+  assert.equal(secondPanel.hidden, true, 'detach leaves no dangling panel');
+  assert.equal(secondPanel.innerHTML, '', 'detach clears the panel contents');
+  // The toggle listener is gone with the controller: a later click does nothing.
+  secondButton.dispatch('click', { preventDefault() {} });
+  assert.equal(second.isOpen(), false, 'a detached controller ignores clicks');
+  assert.equal((doc.listeners.keydown || []).length, 0, 'and re-adds no listener');
 });
 
 test('the in-panel picker browses any template without touching the select', () => {
