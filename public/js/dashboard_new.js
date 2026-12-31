@@ -4371,17 +4371,18 @@
   async function loadPrimaryModelSelect() {
     const select = document.getElementById('primaryModelSelect');
     if (!select || !currentBot) return;
-    const t = translations[currentLanguage] || translations.en;
 
     try {
       const res = await apiFetch('/api/ai/available-models');
       if (!res || !res.success) return;
       const { allowAuto, models } = res.data;
+      const t = translations[currentLanguage] || translations.en;
 
       select.innerHTML = '';
       if (allowAuto !== false) {
         const autoOption = document.createElement('option');
         autoOption.value = '';
+        autoOption.setAttribute('data-i18n', 'model_select_auto');
         autoOption.textContent = t.model_select_auto;
         select.appendChild(autoOption);
       }
