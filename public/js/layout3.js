@@ -3,6 +3,25 @@
   window.StoreLandingTemplates = window.StoreLandingTemplates || {};
   const id = 'layout3';
   const S = window.StorefrontSafe;
+  // Static copy uses the shared locale dictionary; stale/missing helper retains the original Arabic.
+  function text(key, fallback, values = {}){
+    const locale = window.StorefrontLocale;
+    if (locale && typeof locale.create === 'function') {
+      try {
+        const language = /^en(?:-|$)/i.test(document.documentElement?.lang || '') ? 'en' : 'ar';
+        return locale.create(language).t(key, values);
+      } catch (_) { /* mixed cache fallback */ }
+    }
+    return fallback;
+  }
+  function htmlText(key, fallback, values = {}){ return S.esc(text(key, fallback, values)); }
+  function productHref(productId){
+    const locale = window.StorefrontLocale;
+    if (locale && typeof locale.productUrl === 'function') {
+      try { return S.esc(locale.productUrl(location.href, productId)); } catch (_) { /* mixed cache fallback */ }
+    }
+    return '?product=' + S.esc(productId);
+  }
   // مرجع المتجر عشان السلة واللينكات
   let STORE_REF = null;
   // حالة الواجهة (بحث/مفضلة)
@@ -41,7 +60,7 @@
     if (p?.stockTracked === false) { alert(S.inventoryNotice()); return; }
     const stock = Number(p?.stock ?? 0);
     if (stock <= 0){
-      alert('المنتج غير متوفر حالياً وتم إخفاؤه من المتجر مؤقتًا');
+      alert(text('productHidden', 'المنتج غير متوفر حالياً وتم إخفاؤه من المتجر مؤقتًا'));
       return;
     }
     const c = readCart();
@@ -56,7 +75,7 @@
       c[key] = stock;
       writeCart(c);
       updateCartBadge();
-      alert(`أقصى كمية متاحة حالياً: ${stock}`);
+      alert(text('maxQuantity', `أقصى كمية متاحة حالياً: ${stock}`, {count:stock}));
       return;
     }
     c[key] = wanted;
@@ -107,7 +126,7 @@
     if (navigator.share){ navigator.share(shareData).catch(()=>{}); }
     else {
       navigator.clipboard?.writeText(shareData.url).then(()=>{
-        try { const t = document.createElement('div'); t.textContent = 'تم نسخ رابط المنتج'; t.style.position='fixed'; t.style.insetInlineStart='50%'; t.style.insetBlockStart='20px'; t.style.transform='translateX(-50%)'; t.style.background='rgba(0,0,0,.8)'; t.style.color='#fff'; t.style.padding='8px 12px'; t.style.borderRadius='8px'; t.style.zIndex='1000'; document.body.appendChild(t); setTimeout(()=>t.remove(),1200); } catch{}
+        try { const t = document.createElement('div'); t.textContent = text('productLinkCopied', 'تم نسخ رابط المنتج'); t.style.position='fixed'; t.style.insetInlineStart='50%'; t.style.insetBlockStart='20px'; t.style.transform='translateX(-50%)'; t.style.background='rgba(0,0,0,.8)'; t.style.color='#fff'; t.style.padding='8px 12px'; t.style.borderRadius='8px'; t.style.zIndex='1000'; document.body.appendChild(t); setTimeout(()=>t.remove(),1200); } catch{}
       });
     }
   }
@@ -131,7 +150,7 @@
       return { id, pid, qty: Number(cart[id])||0, p, selectedOptions };
     }).filter(x=>x.p);
     if (items.length===0){
-      container.innerHTML = `<div style="text-align:center;color:#6b7280;padding:24px;">السلة فارغة</div>`;
+      container.innerHTML = `<div style="text-align:center;color:#6b7280;padding:24px;">${htmlText('cartEmpty', 'السلة فارغة')}</div>`;
       return { items: [], total: 0, currency: '' };
     }
     let total = 0; let currency = items[0].p.currency || '';
@@ -139,7 +158,7 @@
       const price = (p.hasOffer && p.discountedPrice) ? p.discountedPrice : p.price;
       total += Number(price||0) * qty;
       const opts = Array.isArray(selectedOptions) && selectedOptions.length
-        ? `<div style="color:#6b7280;font-size:12px;margin-top:2px;">${selectedOptions.map(o=>`${S.esc(o.name)}: ${S.esc(o.value)}`).join(' ، ')}</div>`
+        ? `<div style="color:#6b7280;font-size:12px;margin-top:2px;">${selectedOptions.map(o=>`${S.esc(o.name)}: ${S.esc(o.value)}`).join(text('optionSeparator', ' ، '))}</div>`
         : '';
       return `
         <div class="cart-item" data-key="${S.esc(id)}" data-id="${S.esc(p._id)}">
@@ -153,7 +172,7 @@
             <button data-act="dec">-</button>
             <span class="q">${S.esc(qty)}</span>
             <button data-act="inc">+</button>
-            <button data-act="rm" title="إزالة" style="margin-inline-start:8px">✕</button>
+            <button data-act="rm" title="${htmlText('remove', 'إزالة')}" style="margin-inline-start:8px">✕</button>
           </div>
         </div>`;
     }).join('');
@@ -167,7 +186,7 @@
     const requestedOpener = event?.currentTarget || document.activeElement;
     const backdrop = document.createElement('div');
     backdrop.className = 'cart-drawer-backdrop';
-  backdrop.innerHTML = `<aside class="cart-drawer" role="dialog" aria-labelledby="storefront-cart-dialog-title"><header><span id="storefront-cart-dialog-title">سلة المشتريات</span><button type="button" class="btn btn-outline" data-close>إغلاق</button></header><div class="cart-list"></div><div class="cart-footer"><div class="cart-total"><span>الإجمالي</span><strong class="t">0</strong></div><div class="checkout-area"></div></div></aside>`;
+  backdrop.innerHTML = `<aside class="cart-drawer" role="dialog" aria-labelledby="storefront-cart-dialog-title"><header><span id="storefront-cart-dialog-title">${htmlText('shoppingCart', 'سلة المشتريات')}</span><button type="button" class="btn btn-outline" data-close>${htmlText('close', 'إغلاق')}</button></header><div class="cart-list"></div><div class="cart-footer"><div class="cart-total"><span>${htmlText('total', 'الإجمالي')}</span><strong class="t">0</strong></div><div class="checkout-area"></div></div></aside>`;
     document.body.appendChild(backdrop);
 
     const listEl = backdrop.querySelector('.cart-list');
@@ -207,24 +226,24 @@
       const cached = loadCustomerCache();
       checkoutEl.innerHTML = `
         <div id="coInit" class="checkout-form">
-          <button class="btn btn-primary" id="coStart">إكمال الطلب</button>
+          <button class="btn btn-primary" id="coStart">${htmlText('continueOrder', 'إكمال الطلب')}</button>
         </div>
         <div id="coPhonePanel" class="checkout-form hidden">
-          <input type="tel" id="coPhone" placeholder="رقم الموبايل للتواصل" required>
-          <button class="btn btn-primary" id="coPhoneConfirm">متابعة</button>
+          <input type="tel" id="coPhone" placeholder="${htmlText('phonePlaceholder', 'رقم الموبايل للتواصل')}" required>
+          <button class="btn btn-primary" id="coPhoneConfirm">${htmlText('continue', 'متابعة')}</button>
         </div>
         <div id="coStep2" class="checkout-form hidden">
-          <input type="text" id="coName" placeholder="الاسم الكامل" required>
-          <input type="email" id="coEmail" placeholder="البريد الإلكتروني (اختياري)">
-          <input type="text" id="coAddress" placeholder="العنوان بالتفصيل (المدينة/المنطقة/الشارع)" required>
-          <small style="color:#6b7280;display:block;margin-top:4px;">العنوان لازم يكون واضح عشان نوصل طلبك بسهولة</small>
+          <input type="text" id="coName" placeholder="${htmlText('namePlaceholder', 'الاسم الكامل')}" required>
+          <input type="email" id="coEmail" placeholder="${htmlText('emailPlaceholder', 'البريد الإلكتروني (اختياري)')}">
+          <input type="text" id="coAddress" placeholder="${htmlText('addressPlaceholder', 'العنوان بالتفصيل (المدينة/المنطقة/الشارع)')}" required>
+          <small style="color:#6b7280;display:block;margin-top:4px;">${htmlText('addressHelp', 'العنوان لازم يكون واضح عشان نوصل طلبك بسهولة')}</small>
           <div class="pay-methods" style="display:grid; gap:6px;">
-            <label style="display:flex;align-items:center;gap:8px;"><input type="radio" name="pay" value="cod" checked> الدفع عند الاستلام</label>
-            <label style="display:flex;align-items:center;gap:8px;"><input type="radio" name="pay" value="wallet"> إرسال الطلب على واتساب (تأكيد ودفع بالمحفظة أو إنستاباي)</label>
+            <label style="display:flex;align-items:center;gap:8px;"><input type="radio" name="pay" value="cod" checked> ${htmlText('cashOnDelivery', 'الدفع عند الاستلام')}</label>
+            <label style="display:flex;align-items:center;gap:8px;"><input type="radio" name="pay" value="wallet"> ${htmlText('walletPay', 'إرسال الطلب على واتساب (تأكيد ودفع بالمحفظة أو إنستاباي)')}</label>
           </div>
-          <div class="coupon-row" style="display:flex;gap:6px;margin-top:6px;"><input type="text" id="coCoupon" placeholder="كود الخصم (اختياري)" style="flex:1;text-transform:uppercase;"><button type="button" class="btn btn-outline" id="coApply">تطبيق</button></div><small id="coCouponMsg" style="display:block;min-height:16px;margin-top:2px;"></small>
-          <textarea id="coNote" rows="2" placeholder="ملاحظات (اختياري)"></textarea>
-          <button class="btn btn-primary" id="coSubmit">تأكيد الطلب</button>
+          <div class="coupon-row" style="display:flex;gap:6px;margin-top:6px;"><input type="text" id="coCoupon" placeholder="${htmlText('couponPlaceholder', 'كود الخصم (اختياري)')}" style="flex:1;text-transform:uppercase;"><button type="button" class="btn btn-outline" id="coApply">${htmlText('apply', 'تطبيق')}</button></div><small id="coCouponMsg" style="display:block;min-height:16px;margin-top:2px;"></small>
+          <textarea id="coNote" rows="2" placeholder="${htmlText('notePlaceholder', 'ملاحظات (اختياري)')}"></textarea>
+          <button class="btn btn-primary" id="coSubmit">${htmlText('confirmOrder', 'تأكيد الطلب')}</button>
         </div>`;
       // تعبئة من الكاش لو موجود
       if (cached.phone){ checkoutEl.querySelector('#coPhone').value = cached.phone; }
@@ -243,12 +262,12 @@
         try {
           const r = await fetch(`/api/coupons/${STORE_REF._id}/validate`, { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify({ code, items: items.map(x=>({ productId: x.p._id, quantity: x.qty })) }) });
           const j = await r.json().catch(()=>({}));
-          if (!r.ok){ appliedCoupon=''; couponMsg.style.color='#dc2626'; couponMsg.textContent = j.message || 'كود الخصم غير صحيح'; totalEl.textContent = `${total.toFixed(2)} ${currency}`; return; }
+          if (!r.ok){ appliedCoupon=''; couponMsg.style.color='#dc2626'; couponMsg.textContent = j.message || text('invalidCoupon', 'كود الخصم غير صحيح'); totalEl.textContent = `${total.toFixed(2)} ${currency}`; return; }
           appliedCoupon = j.code;
           couponMsg.style.color='#059669';
-          couponMsg.textContent = `تم تطبيق الكود: خصم ${Number(j.discount).toFixed(2)} ${currency}`;
+          couponMsg.textContent = text('couponApplied', `تم تطبيق الكود: خصم ${Number(j.discount).toFixed(2)} ${currency}`, {amount:Number(j.discount).toFixed(2),currency});
           totalEl.textContent = `${Number(j.total).toFixed(2)} ${currency}`;
-        } catch(_){ couponMsg.style.color='#dc2626'; couponMsg.textContent='تعذر التحقق من الكود، حاول مرة أخرى'; }
+        } catch(_){ couponMsg.style.color='#dc2626'; couponMsg.textContent=text('couponError', 'تعذر التحقق من الكود، حاول مرة أخرى'); }
       };
 
       checkoutEl.querySelector('#coStart').onclick = ()=>{
@@ -261,7 +280,7 @@
         const phoneInput = checkoutEl.querySelector('#coPhone');
         const phone = phoneInput.value.trim();
         const digits = phone.replace(/\D+/g,'');
-        if (!digits || digits.length < 6){ alert('أدخل رقم موبايل صالح'); phoneInput.focus(); return; }
+        if (!digits || digits.length < 6){ alert(text('invalidPhone', 'أدخل رقم موبايل صالح')); phoneInput.focus(); return; }
         // لا يوجد جلب عام لبيانات العميل: الخصوصية أولاً — الإدخال اليدوي فقط
         // (الحقول تُملأ من كاش الجهاز نفسه إن وُجد، وليس من سجلات المتجر)
         // نعرض النموذج الكامل
@@ -277,8 +296,8 @@
   const addr = checkoutEl.querySelector('#coAddress').value.trim();
         const note = checkoutEl.querySelector('#coNote').value.trim();
         const payVal = (checkoutEl.querySelector('input[name="pay"]:checked')?.value)||'cod';
-  if (!name || !phone){ alert('يرجى إدخال الاسم ورقم الموبايل'); return; }
-  if (!addr || addr.length < 8){ alert('يرجى كتابة العنوان بالتفصيل (المدينة/المنطقة/الشارع/المعلم القريب)'); return; }
+  if (!name || !phone){ alert(text('namePhoneRequired', 'يرجى إدخال الاسم ورقم الموبايل')); return; }
+  if (!addr || addr.length < 8){ alert(text('addressRequired', 'يرجى كتابة العنوان بالتفصيل (المدينة/المنطقة/الشارع/المعلم القريب)')); return; }
         const payload = {
           products: items.map(x=>({ productId: x.p._id, quantity: x.qty, selectedOptions: x.selectedOptions||[] })),
           paymentMethod: payVal==='cod' ? 'cash_on_delivery' : 'whatsapp_confirmation',
@@ -304,13 +323,13 @@
           const r = await fetch(`/api/orders/${STORE_REF._id}/orders`, { method:'POST', headers:{ 'Content-Type':'application/json', 'Idempotency-Key': idemKey }, body: JSON.stringify(payload) });
           if (r.status === 409){
             try { localStorage.removeItem(idemStorageKey); } catch(_){}
-            alert('حصل تضارب في الطلب، راجع السلة وحاول مرة أخرى');
+            alert(text('orderConflict', 'حصل تضارب في الطلب، راجع السلة وحاول مرة أخرى'));
             checkoutEl.querySelector('#coSubmit').disabled = false;
             return;
           }
           if (r.status === 400 && appliedCoupon){
             const ej = await r.clone().json().catch(()=>({}));
-            if (ej && /^COUPON_/.test(ej.code||'')){ alert(ej.message || 'كود الخصم غير صحيح'); checkoutEl.querySelector('#coSubmit').disabled = false; return; }
+            if (ej && /^COUPON_/.test(ej.code||'')){ alert(ej.message || text('invalidCoupon', 'كود الخصم غير صحيح')); checkoutEl.querySelector('#coSubmit').disabled = false; return; }
           }
           if (!r.ok) throw new Error('failed');
           const order = await r.json();
@@ -318,7 +337,7 @@
           saveCustomerCache({ name, phone, email, address: addr });
           writeCart({});
           updateCartBadge();
-          listEl.innerHTML = `<div style=\"text-align:center;color:#10b981;padding:24px;\">تم تسجيل الطلب بنجاح، سنقوم بالتواصل معك قريبًا</div>`;
+          listEl.innerHTML = `<div style=\"text-align:center;color:#10b981;padding:24px;\">${htmlText('orderSuccess', 'تم تسجيل الطلب بنجاح، سنقوم بالتواصل معك قريبًا')}</div>`;
           totalEl.textContent = `0.00 ${currency}`;
           checkoutEl.innerHTML = '';
           // في حالة المحفظة/إنستاباي: توجيه للواتساب برسالة تفاصيل الطلب
@@ -345,7 +364,7 @@
             }
           }
         } catch(e){
-          alert('تعذر إكمال الطلب، حاول مرة أخرى');
+          alert(text('orderError', 'تعذر إكمال الطلب، حاول مرة أخرى'));
           checkoutEl.querySelector('#coSubmit').disabled = false;
         }
       };
@@ -414,7 +433,7 @@
         const p = (window.__ALL_PRODUCTS__||[]).find(x=> String(x._id)===String(pid));
         const stock = Number(p?.stock ?? Infinity);
         const next = (Number(cart[key])||0) + 1;
-        if (next > stock){ alert(`أقصى كمية متاحة حالياً: ${isFinite(stock)?stock:0}`); return; }
+        if (next > stock){ alert(text('maxQuantity', `أقصى كمية متاحة حالياً: ${isFinite(stock)?stock:0}`, {count:isFinite(stock)?stock:0})); return; }
         cart[key] = next;
       }
       if (act==='dec'){ cart[key] = Math.max(1, (Number(cart[key])||0) - 1); }
@@ -454,9 +473,9 @@
     try { const dt = new Date(p.createdAt || p.created_at || p.dateAdded); if (!isNaN(dt.getTime())){ isNew = (Date.now() - dt.getTime()) <= (1000*60*60*24*14); } } catch(_){ isNew = false; }
 
     // Badges under image
-    const badgeBest = isBestseller ? `<span class="badge-astro best" title="الأكثر مبيعاً"><i class="fa-solid fa-rocket"></i> الأكثر مبيعاً</span>` : '';
-    const badgeDisc = (percent && percent>0) ? `<span class="badge-astro disc" title="خصم ${S.esc(percent)}%"><i class="fa-solid fa-bolt"></i> خصم ${S.esc(percent)}%</span>` : (p.hasOffer?`<span class="badge-astro disc" title="عرض"><i class="fa-solid fa-bolt"></i> عرض</span>`:'');
-    const badgeNew = isNew ? `<span class="badge-astro new" title="جديد"><i class="fa-solid fa-star-of-life"></i> جديد</span>` : '';
+    const badgeBest = isBestseller ? `<span class="badge-astro best" title="${htmlText('bestSeller', 'الأكثر مبيعاً')}"><i class="fa-solid fa-rocket"></i> ${htmlText('bestSeller', 'الأكثر مبيعاً')}</span>` : '';
+    const badgeDisc = (percent && percent>0) ? `<span class="badge-astro disc" title="${htmlText('discount', `خصم ${percent}%`, {percent})}"><i class="fa-solid fa-bolt"></i> ${htmlText('discount', `خصم ${percent}%`, {percent})}</span>` : (p.hasOffer?`<span class="badge-astro disc" title="${htmlText('sale', 'عرض')}"><i class="fa-solid fa-bolt"></i> ${htmlText('sale', 'عرض')}</span>`:'');
+    const badgeNew = isNew ? `<span class="badge-astro new" title="${htmlText('new', 'جديد')}"><i class="fa-solid fa-star-of-life"></i> ${htmlText('new', 'جديد')}</span>` : '';
 
     const priceLine = `
       <div class="price-line">
@@ -467,19 +486,19 @@
     return `
       <div class="product-card product-card-astro" aria-label="${S.esc(p.productName)}" data-pid="${S.esc(p._id)}">
         <div class="stars" aria-hidden="true">${stars}</div>
-        <a class="media" href="?product=${S.esc(p._id)}" data-view="${S.esc(p._id)}" aria-label="عرض سريع">
+        <a class="media" href="${productHref(p._id)}" data-view="${S.esc(p._id)}" aria-label="${htmlText('quickView', 'عرض سريع')}">
           <img src="${S.img(p.imageUrl,'/icons/icon-512.png')}" alt="${S.esc(p.productName)}" loading="lazy" decoding="async">
         </a>
-        <button class="fav-toggle ${fav?'active':''}" title="أضف للمفضلة" aria-label="أضف للمفضلة" data-fav="${S.esc(p._id)}"><i class="${fav?'fa-solid fa-heart':'fa-regular fa-heart'}"></i></button>
+        <button class="fav-toggle ${fav?'active':''}" title="${htmlText('favoriteAdd', 'أضف للمفضلة')}" aria-label="${htmlText('favoriteAdd', 'أضف للمفضلة')}" data-fav="${S.esc(p._id)}"><i class="${fav?'fa-solid fa-heart':'fa-regular fa-heart'}"></i></button>
         <div class="badges-row">${badgeNew}${badgeBest}${badgeDisc}</div>
         <div class="content">
           <div class="title-line"><div class="name">${S.esc(p.productName)}</div></div>
           ${priceLine}
           ${p.description?`<div class="desc">${S.esc(p.description)}</div>`:''}
           <div class="actions">
-            ${enableCart?`<button class="btn btn-primary" data-add="${S.esc(p._id)}" ${S.outOfStock(p)?'disabled aria-disabled="true"':''}><i class=\"fa-solid fa-cart-plus\"></i> ${S.outOfStock(p)?'نفد المخزون':'أضف للسلة'}</button>`:''}
-            <button class="icon-btn" title="عرض المنتج" aria-label="عرض المنتج" data-view="${S.esc(p._id)}"><i class="fa-regular fa-eye"></i></button>
-            <button class="icon-btn" title="مشاركة" aria-label="مشاركة" data-share="${S.esc(p._id)}"><i class="fa-solid fa-share-nodes"></i></button>
+            ${enableCart?`<button class="btn btn-primary" data-add="${S.esc(p._id)}" ${S.outOfStock(p)?'disabled aria-disabled="true"':''}><i class=\"fa-solid fa-cart-plus\"></i> ${S.outOfStock(p)?htmlText('outOfStock','نفد المخزون'):htmlText('addToCart','أضف للسلة')}</button>`:''}
+            <button class="icon-btn" title="${htmlText('viewProduct', 'عرض المنتج')}" aria-label="${htmlText('viewProduct', 'عرض المنتج')}" data-view="${S.esc(p._id)}"><i class="fa-regular fa-eye"></i></button>
+            <button class="icon-btn" title="${htmlText('share', 'مشاركة')}" aria-label="${htmlText('share', 'مشاركة')}" data-share="${S.esc(p._id)}"><i class="fa-solid fa-share-nodes"></i></button>
           </div>
         </div>
       </div>`;
@@ -507,18 +526,18 @@
       const act = banner.linkType || '';
       const productIdAttr = act === 'product' && banner.productId ? ` data-product-id="${S.esc(banner.productId)}"` : '';
       const urlAttr = act === 'external' && S.url(banner.externalUrl) ? ` data-url="${S.url(banner.externalUrl)}"` : '';
-      heroBanner = `<div class="hero-banner-img" role="link" tabindex="0" aria-label="بنر مميز" data-banner-act="${S.esc(act)}"${productIdAttr}${urlAttr}>
-        <img src="${S.img(banner.imageUrl)}" alt="بنر المتجر" ${act? 'decoding="async" fetchpriority="high"':'loading="lazy" decoding="async"'}>
+      heroBanner = `<div class="hero-banner-img" role="link" tabindex="0" aria-label="${htmlText('featureBanner', 'بنر مميز')}" data-banner-act="${S.esc(act)}"${productIdAttr}${urlAttr}>
+        <img src="${S.img(banner.imageUrl)}" alt="${htmlText('storeBanner', 'بنر المتجر')}" ${act? 'decoding="async" fetchpriority="high"':'loading="lazy" decoding="async"'}>
       </div>`;
     }
     const ctaCfg = store.adminConfig?.heroCta || {};
-    const ctaText = (ctaCfg.text || 'ابدأ التسوق الآن').trim();
+    const ctaText = (ctaCfg.text || text('shopNow', 'ابدأ التسوق الآن')).trim();
     const ctaAct = ctaCfg.linkType || 'scroll_products'; // scroll_products | favorites | external | product
     const ctaExtra = ctaAct === 'product' && ctaCfg.productId ? ` data-product-id="${S.esc(ctaCfg.productId)}"` : '';
     const ctaUrl = ctaAct === 'external' && ctaCfg.url ? S.url(ctaCfg.url) : '';
     const ctaColor = ctaCfg.color || 'var(--primary-color)';
     return `
-      <section class="hero-header" aria-label="${S.esc(store.storeName||'المتجر')}">
+      <section class="hero-header" aria-label="${S.esc(store.storeName||text('store', 'المتجر'))}">
         <div class="hero-brand">
           <div class="brand-info">
             <h1>${S.esc(store.storeName||'')}</h1>
@@ -546,15 +565,15 @@
       const p = products?.find(x => String(x._id) === String(b.productId));
       if (p){
         ctas = `
-          <a class="cta" href="?product=${S.esc(p._id)}" data-view="${S.esc(p._id)}"><i class="fa-regular fa-eye"></i> عرض</a>
-          ${STORE_REF?.adminConfig?.enableCart?`<button class="cta" data-add="${S.esc(p._id)}" ${S.outOfStock(p)?'disabled aria-disabled="true"':''} style="display:inline-flex;align-items:center;gap:6px;"><i class=\"fa-solid fa-cart-plus\"></i> ${S.outOfStock(p)?'نفد المخزون':'أضف للسلة'}</button>`:''}
+          <a class="cta" href="${productHref(p._id)}" data-view="${S.esc(p._id)}"><i class="fa-regular fa-eye"></i> ${htmlText('view', 'عرض')}</a>
+          ${STORE_REF?.adminConfig?.enableCart?`<button class="cta" data-add="${S.esc(p._id)}" ${S.outOfStock(p)?'disabled aria-disabled="true"':''} style="display:inline-flex;align-items:center;gap:6px;"><i class=\"fa-solid fa-cart-plus\"></i> ${S.outOfStock(p)?htmlText('outOfStock','نفد المخزون'):htmlText('addToCart','أضف للسلة')}</button>`:''}
         `;
       }
     } else if (b.linkType === 'external' && b.externalUrl){
-      ctas = `<a class="cta" href="${S.url(b.externalUrl,'#')}" target="_blank" rel="noopener">انتقل إلى</a>`;
+      ctas = `<a class="cta" href="${S.url(b.externalUrl,'#')}" target="_blank" rel="noopener">${htmlText('goTo', 'انتقل إلى')}</a>`;
     }
     const text = b.text ? `<div class="banner-text">${S.esc(b.text)}</div>` : '';
-  const img = b.imageUrl ? `<img class="banner-img" src="${S.img(b.imageUrl)}" alt="بنر" loading="lazy" decoding="async">` : '';
+  const img = b.imageUrl ? `<img class="banner-img" src="${S.img(b.imageUrl)}" alt="${htmlText('banner', 'بنر')}" loading="lazy" decoding="async">` : '';
     return `
       <div class="banner-classic">
         <div class="wrap">
@@ -568,7 +587,7 @@
   }
 
   function renderCategoriesBar(categories, admin){
-    const allPill = `<button class="pill active" data-cid="all"><i class="fa-regular fa-square"></i> الكل</button>`;
+    const allPill = `<button class="pill active" data-cid="all"><i class="fa-regular fa-square"></i> ${htmlText('all', 'الكل')}</button>`;
     const pills = categories.map(c=>`<button class="pill" data-cid="${S.esc(c._id)}"><i class="fa-regular fa-folder"></i> ${S.esc(c.name)}</button>`).join('');
     const extra = admin?.extraSection?.enabled && admin.extraSection.url && admin.extraSection.label
       ? `<a class="pill" href="${S.url(admin.extraSection.url,'#')}" target="_blank" rel="noopener">${S.esc(admin.extraSection.label)}</a>` : '';
@@ -582,7 +601,7 @@
       <div class="product-chip" data-view="${S.esc(p._id)}" aria-label="${S.esc(p.productName)}">
         <div class="thumb">
           <img src="${S.img(p.imageUrl,'/icons/icon-512.png')}" alt="${S.esc(p.productName)}" loading="lazy" decoding="async">
-          <button class="fav ${fav?'active':''}" title="أضف للمفضلة" data-fav="${S.esc(p._id)}"><i class="${fav?'fa-solid fa-heart':'fa-regular fa-heart'}"></i></button>
+          <button class="fav ${fav?'active':''}" title="${htmlText('favoriteAdd', 'أضف للمفضلة')}" data-fav="${S.esc(p._id)}"><i class="${fav?'fa-solid fa-heart':'fa-regular fa-heart'}"></i></button>
         </div>
         <div class="meta">
           <div class="name">${S.esc(p.productName)}</div>
@@ -604,43 +623,43 @@
             <div class="title">${S.esc(p.productName)}</div>
             <div class="price">${S.esc(price)} <small>${S.esc(p.currency||'')}</small></div>
             <div class="acts">
-              <button class="cinema-cta" data-view="${S.esc(p._id)}"><i class="fa-regular fa-eye"></i> عرض المنتج</button>
+              <button class="cinema-cta" data-view="${S.esc(p._id)}"><i class="fa-regular fa-eye"></i> ${htmlText('viewProduct', 'عرض المنتج')}</button>
             </div>
           </div>
         </div>`;
     }).join('');
     return `
       <section id="featured" class="section featured-cinema">
-        <h2 class="section-title" style="text-align:center;">إليك بعض منتجاتنا المميزة</h2>
+        <h2 class="section-title" style="text-align:center;">${htmlText('featuredSome', 'إليك بعض منتجاتنا المميزة')}</h2>
         <div class="cinema-viewport">
           ${slides}
-          <button class="nav prev" aria-label="السابق"><i class="fa-solid fa-angle-right"></i></button>
-          <button class="nav next" aria-label="التالي"><i class="fa-solid fa-angle-left"></i></button>
+          <button class="nav prev" aria-label="${htmlText('prev', 'السابق')}"><i class="fa-solid fa-angle-right"></i></button>
+          <button class="nav next" aria-label="${htmlText('next', 'التالي')}"><i class="fa-solid fa-angle-left"></i></button>
         </div>
       </section>`;
   }
 
   function renderCategoriesShow(categories){
     const list = categories.slice(0,6).map(c=>`<div class="cat" data-cid="${S.esc(c._id)}" role="link" tabindex="0" aria-label="${S.esc(c.name)}"><span>${S.esc(c.name)}</span></div>`).join('');
-    return `<section id="cats" class="section"><h2 class="section-title" style="text-align:center;">تصفح حسب القسم</h2><div class="categories-show">${list}</div></section>`;
+    return `<section id="cats" class="section"><h2 class="section-title" style="text-align:center;">${htmlText('categories', 'تصفح حسب القسم')}</h2><div class="categories-show">${list}</div></section>`;
   }
 
   function renderAbout(store){
     // إزالة أيقونات السوشيال من هنا بناءً على الطلب — ستظهر فقط في الفوتر
-    return `<section id="about" class="about-classic"><div class="wrap"><h2 class="section-title">عن المتجر</h2><p style="line-height:1.8;color:#374151;">${S.esc(store.storeDescription||'مرحبا بك في متجرنا. نقدم لك أفضل المنتجات بأفضل الأسعار.')}</p></div></section>`;
+    return `<section id="about" class="about-classic"><div class="wrap"><h2 class="section-title">${htmlText('about', 'عن المتجر')}</h2><p style="line-height:1.8;color:#374151;">${S.esc(store.storeDescription||text('aboutDefault', 'مرحبا بك في متجرنا. نقدم لك أفضل المنتجات بأفضل الأسعار.'))}</p></div></section>`;
   }
 
   function renderFooter(store){
     const socials = socialIcons(store.socialLinks);
-    const mapsBtn = store.googleMapsLink ? `<a href="${S.url(store.googleMapsLink,'#')}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:8px;background:#10b981;color:#fff;padding:8px 12px;border-radius:8px;text-decoration:none;"><i class="fa-solid fa-map-location-dot"></i> خرائط جوجل</a>` : '';
-    const siteBtn = store.website ? `<a href="${S.url(store.website,'#')}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:8px;background:#2563eb;color:#fff;padding:8px 12px;border-radius:8px;text-decoration:none;"><i class="fa-solid fa-globe"></i> الموقع الإلكتروني</a>` : '';
+    const mapsBtn = store.googleMapsLink ? `<a href="${S.url(store.googleMapsLink,'#')}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:8px;background:#10b981;color:#fff;padding:8px 12px;border-radius:8px;text-decoration:none;"><i class="fa-solid fa-map-location-dot"></i> ${htmlText('maps', 'خرائط جوجل')}</a>` : '';
+    const siteBtn = store.website ? `<a href="${S.url(store.website,'#')}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:8px;background:#2563eb;color:#fff;padding:8px 12px;border-radius:8px;text-decoration:none;"><i class="fa-solid fa-globe"></i> ${htmlText('website', 'الموقع الإلكتروني')}</a>` : '';
     const hasActions = Boolean(mapsBtn || siteBtn);
     const contacts = `
       <ul style="list-style:none;padding:0;margin:10px 0 0;display:grid;gap:6px;">
-        ${store.whatsapp?`<li><a href="https://wa.me/${S.digits(store.whatsapp)}" target="_blank" rel="noopener"><i class=\"fa-brands fa-whatsapp\"></i> واتساب: ${S.esc(store.whatsapp)}</a></li>`:''}
-        ${store.mobilePhone?`<li><a href="tel:${S.tel(store.mobilePhone)}"><i class=\"fa-solid fa-phone\"></i> موبايل: ${S.esc(store.mobilePhone)}</a></li>`:''}
-        ${store.landline?`<li><a href="tel:${S.tel(store.landline)}"><i class=\"fa-solid fa-phone-volume\"></i> أرضي: ${S.esc(store.landline)}</a></li>`:''}
-        ${store.email?`<li><a href="mailto:${S.mail(store.email)}"><i class=\"fa-regular fa-envelope\"></i> البريد: ${S.esc(store.email)}</a></li>`:''}
+        ${store.whatsapp?`<li><a href="https://wa.me/${S.digits(store.whatsapp)}" target="_blank" rel="noopener"><i class=\"fa-brands fa-whatsapp\"></i> ${htmlText('whatsapp','واتساب')}: ${S.esc(store.whatsapp)}</a></li>`:''}
+        ${store.mobilePhone?`<li><a href="tel:${S.tel(store.mobilePhone)}"><i class=\"fa-solid fa-phone\"></i> ${htmlText('mobile','موبايل')}: ${S.esc(store.mobilePhone)}</a></li>`:''}
+        ${store.landline?`<li><a href="tel:${S.tel(store.landline)}"><i class=\"fa-solid fa-phone-volume\"></i> ${htmlText('landline','أرضي')}: ${S.esc(store.landline)}</a></li>`:''}
+        ${store.email?`<li><a href="mailto:${S.mail(store.email)}"><i class=\"fa-regular fa-envelope\"></i> ${htmlText('email','البريد')}: ${S.esc(store.email)}</a></li>`:''}
         ${store.address?`<li><i class=\"fa-solid fa-location-dot\"></i> ${S.esc(store.address)}</li>`:''}
       </ul>`;
     const hasContacts = Boolean(store.whatsapp || store.mobilePhone || store.landline || store.email || store.address);
@@ -651,15 +670,15 @@
         <p style="opacity:.8;margin-top:8px;">${S.esc(store.footerText||'')}</p>
       </div>
       ${socials?`<div>
-        <strong>تابعنا</strong>
-        ${socials || '<div style="margin-top:10px;color:#d1d5db;">لا توجد روابط اجتماعية</div>'}
+        <strong>${htmlText('followUs', 'تابعنا')}</strong>
+        ${socials || '<div style="margin-top:10px;color:#d1d5db;">' + htmlText('noSocial','لا توجد روابط اجتماعية') + '</div>'}
       </div>`:''}
       ${(hasContacts||actions)?`<div>
-        <strong>تواصل معنا</strong>
+        <strong>${htmlText('getInTouch', 'تواصل معنا')}</strong>
         ${contacts}
         ${actions}
       </div>`:''}
-    </div><div class="copyright">© ${(new Date).getFullYear()} ${S.esc(store.storeName||'')} - جميع الحقوق محفوظة</div></footer>`;
+    </div><div class="copyright">© ${(new Date).getFullYear()} ${S.esc(store.storeName||'')} - ${htmlText('rights', 'جميع الحقوق محفوظة')}</div></footer>`;
   }
 
   function attachInteractions(root, ctx){
@@ -867,24 +886,24 @@
 
     const page = Math.max(1, UI_STATE.page || 1);
     const paged = list.slice(0, page * PAGE_SIZE);
-    grid.innerHTML = paged.map(p=>productCard(p, ctx.store.adminConfig?.enableCart)).join('') || `<div style="grid-column:1/-1;text-align:center;color:#6b7280;">لا توجد منتجات مطابقة</div>`;
+    grid.innerHTML = paged.map(p=>productCard(p, ctx.store.adminConfig?.enableCart)).join('') || `<div style="grid-column:1/-1;text-align:center;color:#6b7280;">${htmlText('noMatchingProducts', 'لا توجد منتجات مطابقة')}</div>`;
 
     const loadBtn = root.querySelector('[data-load-more]');
     if (loadBtn){
       const hasMore = list.length > paged.length;
       loadBtn.style.display = hasMore ? 'inline-flex' : 'none';
-      loadBtn.textContent = hasMore ? 'عرض المزيد من المنتجات' : 'لا مزيد من المنتجات';
+      loadBtn.textContent = hasMore ? text('loadMore', 'عرض المزيد من المنتجات') : text('noMore', 'لا مزيد من المنتجات');
     }
 
   // تفعيل تأثير الميل (Tilt) بعد الحقن
   initCosmicTilt(grid);
 
     // تحديث عنوان القسم حسب الحالة
-    let newTitle = 'كل المنتجات';
-    if (UI_STATE.showFavs) newTitle = 'المفضلة';
+    let newTitle = text('allProducts', 'كل المنتجات');
+    if (UI_STATE.showFavs) newTitle = text('favorites', 'المفضلة');
     else if (UI_STATE.currentCategory && UI_STATE.currentCategory !== 'all'){
       const cat = (ctx.categories||[]).find(c=> String(c._id) === String(UI_STATE.currentCategory));
-      newTitle = cat?.name || 'كل المنتجات';
+      newTitle = cat?.name || text('allProducts', 'كل المنتجات');
     }
     title.textContent = newTitle;
 
@@ -945,9 +964,9 @@
     const isBestseller = Boolean(p.isBestseller || p.bestSeller || p.bestseller || sales >= 10);
     let isNew = false;
     try { const dt = new Date(p.createdAt || p.created_at || p.dateAdded); if (!isNaN(dt.getTime())){ isNew = (Date.now() - dt.getTime()) <= (1000*60*60*24*14); } } catch(_){ isNew = false; }
-    const badgeBest = isBestseller ? `<span class="badge-astro best" title="الأكثر مبيعاً"><i class="fa-solid fa-rocket"></i> الأكثر مبيعاً</span>` : '';
-    const badgeDisc = (percent && percent>0) ? `<span class="badge-astro disc" title="خصم ${S.esc(percent)}%"><i class="fa-solid fa-bolt"></i> خصم ${S.esc(percent)}%</span>` : (p.hasOffer?`<span class="badge-astro disc" title="عرض"><i class="fa-solid fa-bolt"></i> عرض</span>`:'');
-    const badgeNew = isNew ? `<span class="badge-astro new" title="جديد"><i class="fa-solid fa-star-of-life"></i> جديد</span>` : '';
+    const badgeBest = isBestseller ? `<span class="badge-astro best" title="${htmlText('bestSeller', 'الأكثر مبيعاً')}"><i class="fa-solid fa-rocket"></i> ${htmlText('bestSeller', 'الأكثر مبيعاً')}</span>` : '';
+    const badgeDisc = (percent && percent>0) ? `<span class="badge-astro disc" title="${htmlText('discount', `خصم ${percent}%`, {percent})}"><i class="fa-solid fa-bolt"></i> ${htmlText('discount', `خصم ${percent}%`, {percent})}</span>` : (p.hasOffer?`<span class="badge-astro disc" title="${htmlText('sale', 'عرض')}"><i class="fa-solid fa-bolt"></i> ${htmlText('sale', 'عرض')}</span>`:'');
+    const badgeNew = isNew ? `<span class="badge-astro new" title="${htmlText('new', 'جديد')}"><i class="fa-solid fa-star-of-life"></i> ${htmlText('new', 'جديد')}</span>` : '';
     // نجوم الخلفية
     const rnd = (min, max)=> Math.random()*(max-min)+min;
     const stars = (()=>{ const count=30; const arr=[]; for(let i=0;i<count;i++){ const x=rnd(2,98).toFixed(2); const y=rnd(4,96).toFixed(2); const d=rnd(4,9).toFixed(2); const s=rnd(1.4,3.4).toFixed(2); const delay=rnd(-4,4).toFixed(2); arr.push(`<span style="--x:${x}%;--y:${y}%;--d:${d}s;--delay:${delay}s;--s:${s}px"></span>`);} return arr.join(''); })();
@@ -980,7 +999,7 @@
           <div class="option-group" data-name="${S.esc(g.name)}" data-required="${g.required? 'true':'false'}">
             <label style="display:block;margin-block-end:4px;">${S.esc(g.name)}${g.required?' *':''}</label>
             <select data-opt style="inline-size:100%;padding:8px;border:1px solid #e5e7eb;border-radius:8px;">
-              <option value="">اختر ${S.esc(g.name)}...</option>
+              <option value="">${htmlText('chooseOption', `اختر ${g.name ?? ''}...`, {name:g.name ?? ''})}</option>
               ${vals.map(v=>`<option value=\"${S.esc(v)}\">${S.esc(v)}</option>`).join('')}
             </select>
           </div>
@@ -991,12 +1010,12 @@
     backdrop.innerHTML = `
       <div class="product-detail product-detail-astro">
         <div class="pd-stars" aria-hidden="true">${stars}</div>
-        <button class="close" aria-label="إغلاق"><i class="fa-solid fa-xmark"></i></button>
-        <button class="detail-fav ${isFavorite(p._id)?'active':''}" title="أضف للمفضلة" data-fav="${S.esc(p._id)}" aria-label="أضف للمفضلة"><i class="${isFavorite(p._id)?'fa-solid fa-heart':'fa-regular fa-heart'}"></i></button>
+        <button class="close" aria-label="${htmlText('close', 'إغلاق')}"><i class="fa-solid fa-xmark"></i></button>
+        <button class="detail-fav ${isFavorite(p._id)?'active':''}" title="${htmlText('favoriteAdd', 'أضف للمفضلة')}" data-fav="${S.esc(p._id)}" aria-label="${htmlText('favoriteAdd', 'أضف للمفضلة')}"><i class="${isFavorite(p._id)?'fa-solid fa-heart':'fa-regular fa-heart'}"></i></button>
         <div class="media">
           <div class="main"><img src="${S.img(images[0],'/icons/icon-512.png')}" alt="${S.esc(p.productName)}" decoding="async"></div>
           <div class="thumbs">
-            ${images.map((src,i)=>`<button data-idx="${i}"><img src="${S.img(src)}" alt="${S.esc(p.productName)} - صورة ${i+1}" loading="lazy" decoding="async"></button>`).join('')}
+            ${images.map((src,i)=>`<button data-idx="${i}"><img src="${S.img(src)}" alt="${htmlText('imageNumber', `${p.productName ?? ''} - صورة ${i+1}`, {name:p.productName ?? '',number:i+1})}" loading="lazy" decoding="async"></button>`).join('')}
           </div>
         </div>
         <div class="info">
@@ -1010,11 +1029,11 @@
           ${p.detailedDescription?`<div class="desc" style="margin-top:6px;">${S.esc(p.detailedDescription)}</div>`:''}
           ${p.stockTracked === false ? '<p class="inventory-notice" role="note" dir="auto">' + S.esc(S.inventoryNotice()) + '</p>' : ''}
           ${optionsHtml}
-          ${wasPrice?`<div class="offer-pill" title="وفرت ${S.esc(saved)} ${S.esc(p.currency||'')}">خصم ${S.esc(percent||0)}% • وفرت ${S.esc(saved)} ${S.esc(p.currency||'')}</div>`:''}
+          ${wasPrice?`<div class="offer-pill" title="${htmlText('saved', `وفرت ${saved} ${p.currency||''}`, {amount:saved,currency:p.currency||''})}">${htmlText('discount', `خصم ${percent||0}%`, {percent:percent||0})} • ${htmlText('saved', `وفرت ${saved} ${p.currency||''}`, {amount:saved,currency:p.currency||''})}</div>`:''}
           <div class="actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            ${STORE_REF?.adminConfig?.enableCart?`<button class="btn btn-primary" data-add="${S.esc(p._id)}" ${S.outOfStock(p)?'disabled aria-disabled="true"':''}><i class=\"fa-solid fa-cart-plus\"></i> ${S.outOfStock(p)?'نفد المخزون':'أضف للسلة'}</button>`:''}
-            <button class="btn btn-outline" data-close>رجوع</button>
-            <button class="btn btn-outline" data-share="${S.esc(p._id)}"><i class="fa-solid fa-share-nodes"></i> مشاركة</button>
+            ${STORE_REF?.adminConfig?.enableCart?`<button class="btn btn-primary" data-add="${S.esc(p._id)}" ${S.outOfStock(p)?'disabled aria-disabled="true"':''}><i class=\"fa-solid fa-cart-plus\"></i> ${S.outOfStock(p)?htmlText('outOfStock','نفد المخزون'):htmlText('addToCart','أضف للسلة')}</button>`:''}
+            <button class="btn btn-outline" data-close>${htmlText('back', 'رجوع')}</button>
+            <button class="btn btn-outline" data-share="${S.esc(p._id)}"><i class="fa-solid fa-share-nodes"></i> ${htmlText('share', 'مشاركة')}</button>
           </div>
         </div>
       </div>`;
@@ -1049,7 +1068,6 @@
     // Outside normal user paths an existing modal can still be open.
     // Don't stack another product detail or update its history entry.
     if (document.querySelector('.product-detail-backdrop')) return false;
-    document.body.appendChild(backdrop);
     let updateUrlOnClose = true;
     let closed = false;
     const onPop = () => closeDetail(false);
@@ -1064,7 +1082,21 @@
         history.pushState({}, '', url);
       }
     };
-    window.addEventListener('popstate', onPop);
+    function closeDetail(pop = true){
+      if (closed) return;
+      updateUrlOnClose = pop;
+      if (focusApi) {
+        try { focusApi.closeDialog(dialog); }
+        catch (_) { /* Keep baseline removal available if focus cleanup fails. */ }
+        finally { finishClose(); }
+      } else {
+        finishClose();
+      }
+    }
+
+    try {
+      document.body.appendChild(backdrop);
+      window.addEventListener('popstate', onPop);
     if (focusApi) {
       try {
         const requestedOpener = options.opener;
@@ -1095,17 +1127,6 @@
       });
     });
 
-    function closeDetail(pop = true){
-      if (closed) return;
-      updateUrlOnClose = pop;
-      if (focusApi) {
-        try { focusApi.closeDialog(dialog); }
-        catch (_) { /* Keep baseline removal available if focus cleanup fails. */ }
-        finally { finishClose(); }
-      } else {
-        finishClose();
-      }
-    }
 
     backdrop.addEventListener('click', (e)=>{
       if (e.target === backdrop) closeDetail();
@@ -1144,7 +1165,7 @@
             const select = g.querySelector('select[data-opt]');
             const val = (select?.value||'').trim();
             if (required && !val){
-              alert(`يرجى اختيار ${g.getAttribute('data-name')}`);
+              alert(text('requiredOption', `يرجى اختيار ${g.getAttribute('data-name')}`, {name:g.getAttribute('data-name')}));
               select?.focus();
               return;
             }
@@ -1161,7 +1182,12 @@
         return;
       }
     });
-    return true;
+      return true;
+    } catch (err) {
+      closeDetail(false);
+      console.warn('[Storefront] Product detail setup failed:', err);
+      return false;
+    }
   }
 
   function render(ctx){
@@ -1177,11 +1203,11 @@
         <div class="inner">
           <div class="search-wrap" role="search">
             <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-            <input type="search" placeholder="ابحث عن منتج..." aria-label="بحث عن منتج" class="top-search">
+            <input type="search" placeholder="${htmlText('searchPlaceholder', 'ابحث عن منتج...')}" aria-label="${htmlText('searchProduct', 'بحث عن منتج')}" class="top-search">
           </div>
-          <button type="button" class="util-btn favs-toggle" aria-label="المفضلة" aria-pressed="${UI_STATE.showFavs}"><i class="fa-regular fa-heart" aria-hidden="true"></i></button>
-          ${store?.adminConfig?.enableCart?`<button type="button" class="util-btn go-cart" aria-label="عرض السلة"><i class="fa-solid fa-cart-shopping" aria-hidden="true"></i><span class="badge" style="display:none">0</span></button>`:''}
-          ${(store?.adminConfig?.supportWidget?.enabled && store?.adminConfig?.supportWidget?.chatLink)?`<button class="util-btn go-support" aria-label="الدعم"><i class="fa-solid fa-headset"></i></button>`:''}
+          <button type="button" class="util-btn favs-toggle" aria-label="${htmlText('favorites', 'المفضلة')}" aria-pressed="${UI_STATE.showFavs}"><i class="fa-regular fa-heart" aria-hidden="true"></i></button>
+          ${store?.adminConfig?.enableCart?`<button type="button" class="util-btn go-cart" aria-label="${htmlText('viewCart', 'عرض السلة')}"><i class="fa-solid fa-cart-shopping" aria-hidden="true"></i><span class="badge" style="display:none">0</span></button>`:''}
+          ${(store?.adminConfig?.supportWidget?.enabled && store?.adminConfig?.supportWidget?.chatLink)?`<button class="util-btn go-support" aria-label="${htmlText('support', 'الدعم')}"><i class="fa-solid fa-headset"></i></button>`:''}
         </div>
       </div>`;
     // حقن طبقة الخلفية الثابتة مرة واحدة لو مش موجودة
@@ -1202,7 +1228,7 @@
     const productsSection = document.createElement('section');
     productsSection.id = 'products';
     productsSection.className = 'section';
-  productsSection.innerHTML = `<h2 class="section-title" style="text-align:center;">كل المنتجات</h2><div class="featured-grid"></div><div class="load-more-wrap" style="text-align:center;margin-top:16px;"><button class="btn btn-outline" data-load-more>عرض المزيد من المنتجات</button></div>`;
+  productsSection.innerHTML = `<h2 class="section-title" style="text-align:center;">${htmlText('allProducts', 'كل المنتجات')}</h2><div class="featured-grid"></div><div class="load-more-wrap" style="text-align:center;margin-top:16px;"><button class="btn btn-outline" data-load-more>${htmlText('loadMore', 'عرض المزيد من المنتجات')}</button></div>`;
     container.appendChild(productsSection);
 
     // About + Footer في النهاية
@@ -1260,12 +1286,12 @@
       const panel = document.createElement('div');
       panel.id = 'chatIframeContainer';
       panel.setAttribute('role','dialog');
-      panel.setAttribute('aria-label','دردشة الدعم');
+      panel.setAttribute('aria-label',text('supportChat', 'دردشة الدعم'));
       panel.style.cssText = 'position:fixed; z-index:1000; display:none;';
       // محتوى داخلي بنفس أبعاد النسخة القديمة (350x530) مع إزاحة iframe لأعلى -20px لمنع السكرول الداخلي
       panel.innerHTML = `
         <div class="support-chat-shell" style="position: relative; width: 350px; height: 530px; background: #fff; overflow: hidden; border:1px solid #e5e7eb; border-radius: 14px; box-shadow:0 18px 50px -12px rgba(0,0,0,.25);">
-          <button id="closeChatIframe" aria-label="إغلاق" style="position: absolute; top: 10px; left: 10px; background: #dc3545; color: #fff; border: none; border-radius: 50%; width: 30px; height: 30px; cursor: pointer; z-index: 2; display:grid;place-items:center;font-weight:700;">✕</button>
+          <button id="closeChatIframe" aria-label="${htmlText('close', 'إغلاق')}" style="position: absolute; top: 10px; left: 10px; background: #dc3545; color: #fff; border: none; border-radius: 50%; width: 30px; height: 30px; cursor: pointer; z-index: 2; display:grid;place-items:center;font-weight:700;">✕</button>
           <iframe src="${S.url(cfg.chatLink,'about:blank')}" style="position: absolute; top: -20px; width: 100%; height: 550px; border: none; border-radius: 0;" scrolling="no" loading="lazy" referrerpolicy="no-referrer"></iframe>
         </div>`;
       document.body.appendChild(panel);
@@ -1302,5 +1328,5 @@
     } catch (_) { /* no-op */ }
   }
 
-  window.StoreLandingTemplates[id] = { render, showProduct };
+  window.StoreLandingTemplates[id] = { render, showProduct, localeVersion: 'a6-20261230-r2' };
 })();

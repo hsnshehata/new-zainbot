@@ -1,4 +1,4 @@
-/* قاعدة عامة لصفحات الهبوط - RTL */
+/* قاعدة عامة لصفحات الهبوط - اتجاه الصفحة حسب لغة المستند */
 :root {
   --primary-color: #4f46e5; /* هيتظبط ديناميك من المتجر */
   --text-color: #1f2937;
@@ -17,8 +17,12 @@ body {
   font-family: 'Cairo', system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
   color: var(--text-color);
   background: var(--bg-color);
-  direction: rtl;
+  direction: inherit;
+  --storefront-locale-version: a6-20261230-r2;
 }
+
+html[dir="ltr"] body { direction: ltr; }
+html[dir="rtl"] body { direction: rtl; }
 
 #store-app { min-height: 100vh; display: flex; flex-direction: column; }
 

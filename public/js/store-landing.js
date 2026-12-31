@@ -67,6 +67,32 @@
     // ممكن نشتق درجات بسيطة
   }
 
+  // A6 activation is gated by matching version markers, not URL cache tags alone.
+  const LOCALE_VERSION = 'a6-20261230-r2';
+  const LOCALE_ASSET_TAG = '20261230-storefront-locale-r2';
+  function applyLocale(language){
+    const lang = language === 'en' ? 'en' : 'ar';
+    const dir = lang === 'en' ? 'ltr' : 'rtl';
+    document.documentElement.lang = lang;
+    document.documentElement.dir = dir;
+    document.body.dir = dir;
+  }
+  async function loadWithArabicFallback(load, modern, legacy){
+    try { await load(modern); return true; }
+    catch (_) { await load(legacy); return false; }
+  }
+  function versioned(url){ return url.split('?')[0] + '?v=' + LOCALE_ASSET_TAG; }
+  function localeReady(api){
+    const locale = window.StorefrontLocale;
+    try {
+      return locale?.localeVersion === LOCALE_VERSION &&
+        window.StorefrontSafe?.localeVersion === LOCALE_VERSION && api?.localeVersion === LOCALE_VERSION &&
+        typeof locale.localeFromUrl === 'function' && typeof locale.create === 'function' &&
+        typeof locale.urlForLocale === 'function' && typeof locale.productUrl === 'function' &&
+        getComputedStyle(document.body).getPropertyValue('--storefront-locale-version').trim() === LOCALE_VERSION;
+    } catch (_) { return false; }
+  }
+
   // خريطة القوالب — الملفات الفعلية تعيش تحت /css و /js
   const TEMPLATE_ASSETS = {
     layout1: { css: '/css/layout1.css?v=20261229-storefront-header', js: '/js/layout1.js?v=20261229-storefront-cart-dialog', label: 'القالب الأول' },
@@ -77,6 +103,10 @@
   };
 
   async function bootstrap(){
+    let language = 'ar';
+    let renderBodyAdditions = [];
+    const arabicTitle = document.title;
+    applyLocale('ar');
     try{
       const container = document.getElementById('store-app');
       const loader = document.getElementById('landing-loader');
@@ -98,8 +128,8 @@
       const templateId = TEMPLATE_ASSETS[layoutId] ? layoutId : 'layout1';
 
       // تحميل الـ CSS المشترك + CSS الخاص بالقالب + سكريبت القالب
-      await loadCSS('/css/landing-base.css');
-      await loadCSS(assets.css);
+      const baseLoaded = await loadWithArabicFallback(loadCSS, versioned('/css/landing-base.css'), '/css/landing-base.css');
+      const layoutCssLoaded = await loadWithArabicFallback(loadCSS, versioned(assets.css), assets.css);
       document.body.setAttribute('data-layout', templateId);
       try {
         const f = document.createElement('link'); f.rel = 'stylesheet';
@@ -110,12 +140,15 @@
       if (typeof window.cloudinaryDeliveryUrl !== 'function') {
         await loadScript('/js/cloudinary-delivery.js?v=20261217-cld');
       }
-      await loadScript('/js/storefront-safe.js?v=20261217-cld');
+      let localeLoaded = false;
+      try { await loadScript(versioned('/js/storefront-locale.js')); localeLoaded = true; }
+      catch (_) { /* The locale dictionary is optional for the original Arabic flow. */ }
+      const safeLoaded = await loadWithArabicFallback(loadScript, versioned('/js/storefront-safe.js'), '/js/storefront-safe.js?v=20261217-cld');
       if (!window.ZainBotA11y) {
         try { await loadScript('/js/ui-accessibility.js?v=20261229-storefront-focus'); }
         catch (_) { /* Mixed-cache/offline recovery: layouts retain baseline close behavior. */ }
       }
-      await loadScript(assets.js);
+      const layoutLoaded = await loadWithArabicFallback(loadScript, versioned(assets.js), assets.js);
 
       // انتظار جاهزية القالب
       const api = window.StoreLandingTemplates?.[templateId];
@@ -125,24 +158,47 @@
 
   // القالب الكلاسيكي بيضيف زر سلة عائم بدل "زيارة المنتجات" — لذلك لا نحقن أي زر هنا
 
+      // Keep Arabic until every matching asset is ready. Layouts read the
+      // effective document locale during render, never the raw URL alone.
+      if (localeLoaded && baseLoaded && layoutCssLoaded && safeLoaded && layoutLoaded && localeReady(api)) {
+        try {
+          const locale = window.StorefrontLocale;
+          if (locale.localeFromUrl(location.href) === 'en' && locale.create('en').language === 'en') language = 'en';
+        } catch (_) { /* malformed/incompatible helper: keep Arabic */ }
+      }
+      applyLocale(language);
+      if (language === 'en') {
+        document.title = 'Smart Store - Landing Page | Zain AI';
+        const message = loader?.querySelector('.loader-message');
+        if (message) message.textContent = window.StorefrontLocale.create('en').t('loading');
+      }
+
       // بناء الواجهة
-      api.render({ container, store, categories, products, bestsellers });
+      // Only track direct body nodes synchronously added by the EN render.
+      // The product dialog's own lifecycle is not owned by the loader.
+      const beforeRender = language === 'en' ? new Set(document.body.children) : null;
+      try {
+        api.render({ container, store, categories, products, bestsellers });
+      } finally {
+        if (beforeRender) renderBodyAdditions = Array.from(document.body.children).filter(node => !beforeRender.has(node));
+      }
 
       // لو في منتج مطلوب من الكويري، اعرضه أو وضّح أنه تعذر عرضه.
       if (requestedProductId && typeof api.showProduct === 'function'){
         const prod = (Array.isArray(products) ? products : []).find(p => p && p._id != null && String(p._id) === String(requestedProductId));
-        if (prod) {
-          api.showProduct(prod, { store });
-        } else {
+        const alreadyOpen = Boolean(prod && language === 'en' && document.querySelector('.product-detail-backdrop'));
+        const opened = prod ? api.showProduct(prod, { store }) : false;
+        if (!prod || (language === 'en' && !alreadyOpen && opened === false)) {
           const notice = document.createElement('p');
           notice.id = 'product-link-notice';
           notice.tabIndex = -1;
-          notice.textContent = 'تعذر عرض المنتج المطلوب حاليًا. يمكنك متابعة تصفح منتجات المتجر.';
+          if (prod) notice.setAttribute('role', 'status');
+          notice.textContent = language === 'en' ? window.StorefrontLocale.create('en').t('productUnavailable') : 'تعذر عرض المنتج المطلوب حاليًا. يمكنك متابعة تصفح منتجات المتجر.';
           notice.style.cssText = 'margin:16px; padding:12px 16px; border:1px solid #d1d5db; border-radius:10px; background:#f9fafb; color:#1f2937; text-align:center; scroll-margin-block-start:8rem;';
           const anchor = container.querySelector('.hero-header') || container.firstElementChild;
           if (anchor) anchor.after(notice);
           else container.prepend(notice);
-          notice.focus();
+          if (!prod) notice.focus();
         }
       }
 
@@ -166,12 +222,16 @@
 
       log('Landing rendered with', layoutId);
     }catch(err){
+      const wasEnglish = language === 'en';
+      if (wasEnglish) renderBodyAdditions.forEach(node => node.remove());
+      applyLocale('ar');
+      document.title = arabicTitle;
       console.error('[Landing] ❌', err);
       const container = document.getElementById('store-app');
       if (container){
         const box = document.createElement('div');
         box.style.cssText = 'padding:32px; color:#b91c1c;';
-        box.textContent = 'حدث خطأ أثناء تحميل صفحة الهبوط: ' + (err && err.message ? err.message : '');
+        box.textContent = 'حدث خطأ أثناء تحميل صفحة الهبوط: ' + (!wasEnglish && err && err.message ? err.message : '');
         container.replaceChildren(box);
       }
     }
