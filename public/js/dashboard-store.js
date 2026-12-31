@@ -53,7 +53,15 @@
       link_taken: 'This link is already used. Try another one.',
       link_short: 'Use English letters, numbers, - or _ (at least 4).',
       error_generic: 'Something went wrong. Try again.',
-      name_required: 'Enter a store name.'
+      name_required: 'Enter a store name.',
+      preview_open: 'Preview templates',
+      preview_title: 'Template preview',
+      preview_close: 'Close preview',
+      preview_note: 'Static preview images: they show the template design only, not your store data. Nothing here is saved and your template choice does not change.',
+      preview_mobile: 'Mobile 390px',
+      preview_desktop: 'Desktop 1280px',
+      preview_alt: 'static template preview',
+      preview_catalog: 'Catalog section'
     },
     ar: {
       title: 'المتجر',
@@ -100,7 +108,15 @@
       link_taken: 'هذا الرابط مستخدم. جرّب رابطًا آخر.',
       link_short: 'استخدم حروفًا إنجليزية وأرقامًا و - أو _ (4 على الأقل).',
       error_generic: 'حدث خطأ. حاول مرة أخرى.',
-      name_required: 'اكتب اسم المتجر.'
+      name_required: 'اكتب اسم المتجر.',
+      preview_open: 'معاينة القوالب',
+      preview_title: 'معاينة القالب',
+      preview_close: 'إغلاق المعاينة',
+      preview_note: 'صور معاينة ثابتة تعرض تصميم القالب فقط، وليست بيانات متجرك. المعاينة لا تحفظ أي شيء ولا تغيّر القالب المختار.',
+      preview_mobile: 'موبايل 390 بكسل',
+      preview_desktop: 'ديسكتوب 1280 بكسل',
+      preview_alt: 'معاينة ثابتة للقالب',
+      preview_catalog: 'قسم المنتجات'
     }
   };
 
@@ -278,6 +294,8 @@
         '<input id="storeColor" type="color" value="' + esc(/^#[0-9a-fA-F]{6}$/.test(store.primaryColor || '') ? store.primaryColor : '#00c4b4') + '" style="width:64px;height:40px;"></div>' +
         '<div style="display:grid;gap:6px;"><label for="storeLayout" style="font-size:13px;font-weight:600;">' + esc(t('layout')) + '</label>' +
         '<select id="storeLayout" class="form-control">' + layoutOptions(LAYOUTS.indexOf(admin.landingLayout) >= 0 ? admin.landingLayout : 'layout1') + '</select></div>' +
+        '<button type="button" class="btn btn-secondary btn-sm" data-store-template-preview-toggle ' +
+        'aria-expanded="false" aria-controls="storeTemplatePreviewPanel">' + esc(t('preview_open')) + '</button>' +
         '<label style="display:flex;gap:8px;align-items:center;"><input id="storeCart" type="checkbox"' + (admin.enableCart === false ? '' : ' checked') + '> ' + esc(t('cart')) + '</label>' +
         field('storeFacebook', t('facebook'), social.facebook || '', 'type="url" dir="ltr"') +
         field('storeInstagram', t('instagram'), social.instagram || '', 'type="url" dir="ltr"') +
@@ -285,6 +303,8 @@
         field('storeFooter', t('footer'), store.footerText || '', 'maxlength="200"') +
         '<button type="submit" class="btn btn-primary" data-store-submit>' + esc(t('save')) + '</button>' +
         '<p data-store-msg aria-live="polite" style="min-height:1.4em;"></p></form>' +
+        '<div id="storeTemplatePreviewPanel" class="glass-card" data-store-template-preview-panel hidden ' +
+        'style="padding:20px;margin-bottom:20px;"></div>' +
         '<div id="storeProductsRoot" data-store-products></div>' +
         '<div id="storeCouponsRoot" data-store-coupons></div>' +
         '<div id="storeOrdersRoot" data-store-orders></div>';
@@ -335,6 +355,21 @@
           message('error', errText(err));
         });
       });
+
+      if (global.ZainBotStoreTemplatePreview && typeof global.ZainBotStoreTemplatePreview.attach === 'function') {
+        global.ZainBotStoreTemplatePreview.attach({
+          button: el.querySelector('[data-store-template-preview-toggle]'),
+          panel: el.querySelector('[data-store-template-preview-panel]'),
+          select: el.querySelector('#storeLayout'),
+          lang: ctx.lang,
+          labels: {
+            title: t('preview_title'), close: t('preview_close'), note: t('preview_note'),
+            mobile: t('preview_mobile'), desktop: t('preview_desktop'), alt: t('preview_alt'),
+            catalog: t('preview_catalog')
+          },
+          layoutLabel: function (id) { return t(id); }
+        });
+      }
 
       if (global.ZainBotStoreProducts && typeof global.ZainBotStoreProducts.mount === 'function') {
         global.ZainBotStoreProducts.mount({

@@ -28,7 +28,8 @@ const FEATURES = {
   // The Store tab: its own module, the Cloudinary URL helper it calls, and the
   // products / coupons / orders panels.
   store: [
-    '/js/dashboard-store.js?v=20261231-store-templates',
+    '/js/dashboard-store-template-preview.js?v=20261231-template-preview',
+    '/js/dashboard-store.js?v=20261231-template-preview',
     '/js/cloudinary-delivery.js',
     '/js/dashboard-store-products.js',
     '/js/dashboard-store-coupons.js',
