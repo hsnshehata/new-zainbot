@@ -88,12 +88,17 @@ async function gotoStore(page, base, link) {
 }
 
 async function main() {
-  const { db, server, base } = await boot();
-  const { empty, single, main: mainStore } = await seed();
-  const Store = require('../../server/models/Store');
-  const cartKey = `zain_cart_${mainStore.store._id}`;
-  let browser;
+  let db = null;
+  let server = null;
+  let browser = null;
   try {
+    const booted = await boot();
+    db = booted.db;
+    server = booted.server;
+    const base = booted.base;
+    const { empty, single, main: mainStore } = await seed();
+    const Store = require('../../server/models/Store');
+    const cartKey = `zain_cart_${mainStore.store._id}`;
     browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
 
     for (const layout of LAYOUTS) {
@@ -116,13 +121,26 @@ async function main() {
       {
         const page = await openPage(browser, base);
         await gotoStore(page, base, 'kit-single');
-        assert.equal(await page.evaluate(() => new Set(Array.from(document.querySelectorAll('[data-add]')).map((b) => b.getAttribute('data-add'))).size), 1, `${layout}: one product renders one card`);
+        const singleCount = await page.evaluate(() => {
+          const buttons = Array.from(document.querySelectorAll('[data-add]'));
+          return { nodes: buttons.length, ids: Array.from(new Set(buttons.map((b) => b.getAttribute('data-add')))) };
+        });
+        assert.deepEqual(singleCount.ids, [String(single.products[0]._id)], `${layout}: the only product is the only id rendered`);
+        assert.ok(singleCount.nodes >= 1, `${layout}: one product renders at least one card node`);
         await page.close();
       }
       {
         const page = await openPage(browser, base);
         await gotoStore(page, base, 'kit-main');
-        assert.equal(await page.evaluate(() => new Set(Array.from(document.querySelectorAll('[data-add]')).map((b) => b.getAttribute('data-add'))).size), 6, `${layout}: six products render six cards`);
+        const manyCount = await page.evaluate(() => {
+          const buttons = Array.from(document.querySelectorAll('[data-add]'));
+          return { nodes: buttons.length, ids: buttons.map((b) => b.getAttribute('data-add')).sort() };
+        });
+        const seededIds = mainStore.products.map((p) => String(p._id)).sort();
+        assert.deepEqual(Array.from(new Set(manyCount.ids)), seededIds,
+          `${layout}: every seeded product is rendered exactly once by id (no missing, no unknown)`);
+        assert.ok(manyCount.nodes >= seededIds.length,
+          `${layout}: card nodes cover every product (${manyCount.nodes} nodes; layout5 repeats the featured cards)`);
         await page.close();
       }
 
@@ -210,23 +228,28 @@ async function main() {
       // ---------- 3+4+5+6) coupon reset, stale response, fields/focus, AR/EN ----------
       {
         const page = await openPage(browser, base);
-        let validateCalls = 0;
+        const validateSeq = [];
         await page.setRequestInterception(true);
         page.removeAllListeners('request');
         page.on('request', async (req) => {
           const url = req.url();
           if (!url.startsWith(base) && !url.startsWith('data:')) return req.abort();
           if (url.includes('/api/coupons/') && url.endsWith('/validate')) {
-            validateCalls += 1;
             const body = JSON.parse(req.postData() || '{}');
             const code = String(body.code || '');
             const delay = code === 'SLOW' ? 1200 : 60;
             const discount = code === 'SLOW' ? 5 : 10;
+            // the discount is derived from the cart's real subtotal, not a constant
+            const subtotal = await page.evaluate(() => {
+              const raw = (document.querySelector('[data-cart-total]') || {}).textContent || '0';
+              return Number(String(raw).replace(/[^0-9.]/g, '')) || 0;
+            });
+            validateSeq.push({ code, delay, subtotal, sentAt: Date.now() });
             await new Promise((r) => setTimeout(r, delay));
             return req.respond({
               status: 200,
               contentType: 'application/json',
-              body: JSON.stringify({ code, discount, total: 100 - discount }),
+              body: JSON.stringify({ code, discount, total: subtotal - discount }),
             });
           }
           return req.continue();
@@ -267,7 +290,10 @@ async function main() {
         await page.click('[data-apply]');
         await page.waitForFunction(() => /تم تطبيق|Code applied/.test((document.querySelector('[data-coupon-msg]') || {}).textContent || ''), { timeout: 8000 });
         const appliedTotal = await page.$eval('[data-live-total]', (el) => el.textContent);
-        assert.match(appliedTotal, /90/, `${layout}: the applied total reflects the discount`);
+        const plainTotal = (await page.$eval('[data-cart-total]', (el) => el.textContent)).trim();
+        const subtotalNumber = Number(plainTotal.replace(/[^0-9.]/g, ''));
+        assert.equal(appliedTotal.trim(), (subtotalNumber - 10).toFixed(2) + ' ' + plainTotal.replace(/[0-9.]/g, '').trim(),
+          `${layout}: the applied total is the real subtotal minus the discount (${appliedTotal} vs ${plainTotal})`);
         await page.click('[data-cart-list] [data-act="inc"]');
         const afterCartChange = await page.evaluate(() => ({
           msg: (document.querySelector('[data-coupon-msg]') || {}).textContent || '',
@@ -296,7 +322,11 @@ async function main() {
         }));
         assert.match(afterStale.msg, /10\.00/, `${layout}: the newer coupon response wins`);
         assert.doesNotMatch(afterStale.msg, /5\.00/, `${layout}: the delayed response is ignored`);
-        assert.ok(validateCalls >= 2, `${layout}: both coupon requests were made`);
+        const staleCalls = validateSeq.filter((c) => c.code === 'SLOW' || c.code === 'FAST');
+        assert.ok(staleCalls.length >= 2, `${layout}: both coupon requests reached the server (${JSON.stringify(validateSeq)})`);
+        assert.equal(staleCalls[staleCalls.length - 2].code, 'SLOW', `${layout}: the slow request went first`);
+        assert.equal(staleCalls[staleCalls.length - 1].code, 'FAST', `${layout}: the fast request went second`);
+        assert.ok(staleCalls[staleCalls.length - 1].subtotal > 0, `${layout}: the mock derived its total from the real subtotal`);
 
         // 6) AR/EN
         await page.evaluate(() => { document.documentElement.lang = 'en'; });
