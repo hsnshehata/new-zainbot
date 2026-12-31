@@ -965,6 +965,12 @@
       const L = lum(d[0],d[1],d[2]);
       const onLight = 1.05/(L+.05);
       const onDark = (L+.05)/(lum(11,18,32)+.05); // #0b1220
+      const best = Math.max(onLight, onDark);
+      if (best < 4.5) {
+        // Mid greys: neither #0b1220 nor white clears 4.5, so fall back to pure black when it does.
+        const onBlack = (L+.05)/.05;
+        if (onBlack > best) return '#000000';
+      }
       return onDark > onLight ? '#0b1220' : '#ffffff';
     } catch(_) { return '#ffffff'; }
   }
