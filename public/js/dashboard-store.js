@@ -26,6 +26,8 @@
       layout1: 'Template 1',
       layout2: 'Template 2',
       layout3: 'Template 3',
+      layout5: 'Template 5 — Editorial',
+      layout6: 'Template 6 — Commerce',
       create: 'Create store',
       creating: 'Creating...',
       created: 'Your store was created.',
@@ -71,6 +73,8 @@
       layout1: 'القالب الأول',
       layout2: 'القالب الثاني',
       layout3: 'القالب الثالث',
+      layout5: 'القالب الخامس — Editorial',
+      layout6: 'القالب السادس — Commerce',
       create: 'إنشاء المتجر',
       creating: 'جارٍ الإنشاء...',
       created: 'تم إنشاء متجرك.',
@@ -100,7 +104,7 @@
     }
   };
 
-  var LAYOUTS = ['layout1', 'layout2', 'layout3'];
+  var LAYOUTS = ['layout1', 'layout2', 'layout3', 'layout5', 'layout6'];
 
   function esc(value) {
     return String(value === undefined || value === null ? '' : value)

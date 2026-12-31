@@ -120,7 +120,10 @@
     layout2: { css: '/css/layout2.css?v=20261229-storefront-header', js: '/js/layout2.js?v=20261229-storefront-cart-dialog', label: 'القالب الثاني' },
     layout3: { css: '/css/layout3.css?v=20261229-storefront-header', js: '/js/layout3.js?v=20261229-storefront-cart-dialog', label: 'القالب الثالث' },
     // لا يوجد قالب رابع منشور؛ أي store محفوظ عليه layout4 يستخدم الأول
-    layout4: { css: '/css/layout1.css?v=20261229-storefront-header', js: '/js/layout1.js?v=20261229-storefront-cart-dialog', label: 'القالب الأول' }
+    layout4: { css: '/css/layout1.css?v=20261229-storefront-header', js: '/js/layout1.js?v=20261229-storefront-cart-dialog', label: 'القالب الأول' },
+    // قالبان إضافيان (خيارات جديدة): لكل قالب ملفاته الخاصة، والمحرك المشترك يُحمَّل عبر deps
+    layout5: { css: '/css/layout5.css?v=20261231-template-editorial', js: '/js/layout5.js?v=20261231-template-editorial', label: 'القالب الخامس — Editorial', deps: ['/js/storefront-template-kit.js?v=20261231-template-kit'] },
+    layout6: { css: '/css/layout6.css?v=20261231-template-commerce', js: '/js/layout6.js?v=20261231-template-commerce', label: 'القالب السادس — Commerce', deps: ['/js/storefront-template-kit.js?v=20261231-template-kit'] }
   };
 
   async function bootstrap(){
@@ -168,6 +171,12 @@
       if (!window.ZainBotA11y) {
         try { await loadOptionalScript('/js/ui-accessibility.js?v=20261229-storefront-focus', OPTIONAL_SCRIPT_TIMEOUT_MS); }
         catch (_) { /* Mixed-cache/offline recovery: layouts retain baseline close behavior. */ }
+      }
+      // ملفات مشتركة يحتاجها القالب قبل سكريبت القالب نفسه (layout1–3 لا تستخدمها)
+      if (Array.isArray(assets.deps)) {
+        for (const dep of assets.deps) {
+          try { await loadScript(versioned(dep)); } catch (_) { /* القالب يبلّغ بنفسه إن احتاج الملف ولم يُحمَّل */ }
+        }
       }
       const layoutLoaded = await loadWithArabicFallback(loadScript, versioned(assets.js), assets.js);
 

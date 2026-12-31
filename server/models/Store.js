@@ -86,7 +86,7 @@ const storeSchema = new mongoose.Schema({
   isActive: { type: Boolean, default: true },
   adminConfig: {
     enableCart: { type: Boolean, default: true },
-    landingLayout: { type: String, enum: ['layout1','layout2','layout3','layout4'], default: 'layout1' },
+    landingLayout: { type: String, enum: ['layout1','layout2','layout3','layout4','layout5','layout6'], default: 'layout1' },
     showManagerPanel: { type: Boolean, default: true },
     // إعدادات بنر إعلاني أسفل الهيدر
     banner: {
