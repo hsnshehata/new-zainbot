@@ -355,7 +355,9 @@ async function main() {
         assert.ok(slow.arrivedAt && fast.arrivedAt, `${layout}: both responses arrived`);
         assert.ok(slow.arrivedAt > fast.arrivedAt,
           `${layout}: the slow response arrived after the fast one (slow ${slow.arrivedAt} > fast ${fast.arrivedAt})`);
-        assert.ok(staleCalls[staleCalls.length - 1].subtotal > 0, `${layout}: the mock derived its total from the real subtotal`);
+        assert.ok(fast.subtotal > 0, `${layout}: the mock derived its total from the real subtotal`);
+        assert.equal(Number(String(afterStale.live).replace(/[^0-9.]/g, '')), Number((fast.subtotal - 10).toFixed(2)),
+          `${layout}: the live total comes from the fast response (${afterStale.live} vs subtotal ${fast.subtotal})`);
 
         // 6) AR/EN
         await page.evaluate(() => { document.documentElement.lang = 'en'; });
