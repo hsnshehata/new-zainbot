@@ -33,6 +33,25 @@
       document.body.appendChild(s);
     });
   }
+  // سكريبت اختياري: لو الطلب اتعلّق (مش فشل، بس مفيش رد) لازم نكمل من غيره.
+  // من غير المهلة دي الصفحة تفضل على اللودر للأبد لأن loadScript بيستنى onload/onerror.
+  function loadOptionalScript(src, timeoutMs){
+    return new Promise((resolve,reject)=>{
+      let settled = false;
+      const s = document.createElement('script');
+      s.src = src; s.defer = true;
+      const finish = (fn,value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        fn(value);
+      };
+      const timer = setTimeout(() => finish(reject, new Error('انتهت مهلة تحميل Script: '+src)), timeoutMs);
+      s.onload = () => finish(resolve, src);
+      s.onerror = () => finish(reject, new Error('فشل تحميل Script: '+src));
+      document.body.appendChild(s);
+    });
+  }
 
   // جلب بيانات المتجر + الأقسام + المنتجات
   async function fetchStoreBundle(storeLink, opts = {}){
@@ -70,6 +89,8 @@
   // A6 activation is gated by matching version markers, not URL cache tags alone.
   const LOCALE_VERSION = 'a6-20261230-r2';
   const LOCALE_ASSET_TAG = '20261230-storefront-locale-r2';
+  // مهلة السكريبتات الاختيارية: بعدها نكمل بدونها بدل ما الصفحة تعلّق على اللودر.
+  const OPTIONAL_SCRIPT_TIMEOUT_MS = 4000;
   function applyLocale(language){
     const lang = language === 'en' ? 'en' : 'ar';
     const dir = lang === 'en' ? 'ltr' : 'rtl';
@@ -141,11 +162,11 @@
         await loadScript('/js/cloudinary-delivery.js?v=20261217-cld');
       }
       let localeLoaded = false;
-      try { await loadScript(versioned('/js/storefront-locale.js')); localeLoaded = true; }
+      try { await loadOptionalScript(versioned('/js/storefront-locale.js'), OPTIONAL_SCRIPT_TIMEOUT_MS); localeLoaded = true; }
       catch (_) { /* The locale dictionary is optional for the original Arabic flow. */ }
-      const safeLoaded = await loadWithArabicFallback(loadScript, versioned('/js/storefront-safe.js'), '/js/storefront-safe.js?v=20261217-cld');
+      const safeLoaded = await loadWithArabicFallback(src => loadOptionalScript(src, OPTIONAL_SCRIPT_TIMEOUT_MS), versioned('/js/storefront-safe.js'), '/js/storefront-safe.js?v=20261217-cld');
       if (!window.ZainBotA11y) {
-        try { await loadScript('/js/ui-accessibility.js?v=20261229-storefront-focus'); }
+        try { await loadOptionalScript('/js/ui-accessibility.js?v=20261229-storefront-focus', OPTIONAL_SCRIPT_TIMEOUT_MS); }
         catch (_) { /* Mixed-cache/offline recovery: layouts retain baseline close behavior. */ }
       }
       const layoutLoaded = await loadWithArabicFallback(loadScript, versioned(assets.js), assets.js);
