@@ -576,6 +576,11 @@
       growth_tab_1: 'Starter',
       growth_tab_2: 'Plus',
       growth_tab_3: 'Pro',
+      growth_compare_title: 'Compare Growth plans',
+      growth_compare_plan: 'Plan',
+      growth_compare_price: 'Price',
+      growth_compare_agents: 'Agents',
+      growth_compare_messages: 'Messages',
       plan_growth_popular: 'Recommended for growth',
       plan_growth_title: 'Growth Starter',
       plan_growth_price: '199',
@@ -843,6 +848,11 @@
       growth_tab_1: 'أساسي',
       growth_tab_2: 'متقدم',
       growth_tab_3: 'احترافي',
+      growth_compare_title: 'قارن باقات النمو',
+      growth_compare_plan: 'الباقة',
+      growth_compare_price: 'السعر',
+      growth_compare_agents: 'الوكلاء',
+      growth_compare_messages: 'الرسائل',
       plan_growth_popular: 'مقترح للنمو',
       plan_growth_title: 'النمو الأساسي',
       plan_growth_price: '199',
@@ -1009,6 +1019,35 @@
     });
   });
   let currentBilling = 'monthly';
+  // Read the existing translated cards after the billing/locale update.
+  // The comparison is informational; the cards remain the only plan actions.
+  function refreshGrowthComparison() {
+    var panel = document.getElementById('growthComparison');
+    var rows = document.getElementById('growthComparisonRows');
+    if (!panel || !rows) return;
+    var cards = document.querySelectorAll('[data-growth] .growth-tier');
+    var nextRows = [];
+    cards.forEach(function (card) {
+      var fields = ['.pricing-plan', '.price', '.price-period',
+        '.pricing-features li:nth-child(1)', '.pricing-features li:nth-child(2)'];
+      var values = fields.map(function (selector) {
+        var item = card.querySelector(selector);
+        return item ? item.textContent.trim() : '';
+      });
+      if (values.some(function (value) { return !value; })) return;
+      var row = document.createElement('tr');
+      [values[0], values[1] + ' ' + values[2], values[3], values[4]].forEach(function (value, i) {
+        var cell = document.createElement(i === 0 ? 'th' : 'td');
+        if (i === 0) cell.scope = 'row';
+        cell.style.cssText = 'padding:8px;border-top:1px solid rgba(128,128,128,.28);';
+        cell.textContent = value;
+        row.appendChild(cell);
+      });
+      nextRows.push(row);
+    });
+    rows.replaceChildren(...nextRows);
+    panel.hidden = nextRows.length !== 3;
+  }
   function refreshPricing() {
     document.querySelectorAll('.pricing-card .price').forEach(function (el) {
       var monthly = el.getAttribute('data-monthly');
@@ -1028,6 +1067,7 @@
         el.innerHTML = langTranslations[currentLang][key];
       }
     });
+    refreshGrowthComparison();
     document.querySelectorAll('.plan-cta').forEach(function (a) {
       try {
         var url = new URL(a.getAttribute('href'), window.location.origin);
