@@ -118,7 +118,7 @@
   const TEMPLATE_ASSETS = {
     layout1: { css: '/css/layout1.css?v=20261229-storefront-header', js: '/js/layout1.js?v=20261229-storefront-cart-dialog', label: 'القالب الأول' },
     layout2: { css: '/css/layout2.css?v=20261229-storefront-header', js: '/js/layout2.js?v=20261229-storefront-cart-dialog', label: 'القالب الثاني' },
-    layout3: { css: '/css/layout3.css?v=20261229-storefront-header', js: '/js/layout3.js?v=20261229-storefront-cart-dialog', label: 'القالب الثالث' },
+    layout3: { css: '/css/layout3.css?v=20261229-storefront-header', js: '/js/layout3.js?v=20270101-layout3-detail', label: 'القالب الثالث' },
     // لا يوجد قالب رابع منشور؛ أي store محفوظ عليه layout4 يستخدم الأول
     layout4: { css: '/css/layout1.css?v=20261229-storefront-header', js: '/js/layout1.js?v=20261229-storefront-cart-dialog', label: 'القالب الأول' },
     // قالبان إضافيان (خيارات جديدة): لكل قالب ملفاته الخاصة، والمحرك المشترك يُحمَّل عبر deps
@@ -160,7 +160,7 @@
         f.href = '/css/fonts.css?v=20261219-fonts';
         document.head.appendChild(f);
       } catch (_) {}
-      try { await loadCSS('/css/storefront-polish.css?v=20261128-2'); } catch (_) {}
+      try { await loadCSS('/css/storefront-polish.css?v=20270101-1'); } catch (_) {}
       if (typeof window.cloudinaryDeliveryUrl !== 'function') {
         await loadScript('/js/cloudinary-delivery.js?v=20261217-cld');
       }
