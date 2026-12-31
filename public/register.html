@@ -50,14 +50,15 @@
         <p id="error" class="login-error" role="alert" aria-live="polite"></p>
 
         <form id="registerForm" novalidate>
+          <p class="login-hint" data-register-i18n="required_fields_hint">كل الحقول مطلوبة ما عدا رقم الواتساب.</p>
           <div class="register-fields-grid">
             <div class="login-field">
               <label for="username" data-register-i18n="username_label">اسم المستخدم</label>
               <div class="input-wrap">
                 <i class="fas fa-user" aria-hidden="true"></i>
-                <input type="text" id="username" name="username" pattern="[a-z0-9_-]+" required data-register-placeholder="username_placeholder" placeholder="اكتب اسم المستخدم" data-register-aria="username_label" aria-label="اسم المستخدم" autocomplete="username">
+                <input type="text" id="username" name="username" aria-describedby="usernameHelp" pattern="[a-z0-9_-]+" required data-register-placeholder="username_placeholder" placeholder="اكتب اسم المستخدم" data-register-aria="username_label" aria-label="اسم المستخدم" autocomplete="username">
               </div>
-              <div class="login-hint"><span data-register-i18n="username_help">حروف لاتينية صغيرة وأرقام وشرطة أو شرطة سفلية، 20 حرفًا كحد أقصى.</span> <span id="usernameCount">0/20</span></div>
+              <div class="login-hint"><span id="usernameHelp" data-register-i18n="username_help">حروف لاتينية صغيرة وأرقام وشرطة أو شرطة سفلية، 20 حرفًا كحد أقصى.</span> <span id="usernameCount">0/20</span></div>
               <div id="usernameError" class="login-error" role="alert"><span data-register-i18n="username_error">قصّر اسم المستخدم إلى 20 حرفًا أو أقل.</span></div>
             </div>
 
@@ -75,9 +76,9 @@
               <label for="password" data-register-i18n="password_label">كلمة المرور</label>
               <div class="input-wrap">
                 <i class="fas fa-lock" aria-hidden="true"></i>
-                <input type="password" id="password" name="password" required data-register-placeholder="password_placeholder" placeholder="8 أحرف على الأقل" data-register-aria="password_label" aria-label="كلمة المرور" autocomplete="new-password">
+                <input type="password" id="password" name="password" aria-describedby="passwordHelp" required data-register-placeholder="password_placeholder" placeholder="8 أحرف على الأقل" data-register-aria="password_label" aria-label="كلمة المرور" autocomplete="new-password">
               </div>
-              <small data-register-i18n="password_help">8 أحرف على الأقل: حرف كبير وصغير ورقم ورمز، بدون مسافات.</small>
+              <small id="passwordHelp" data-register-i18n="password_help">8 أحرف على الأقل: حرف كبير وصغير ورقم ورمز، بدون مسافات.</small>
             </div>
 
             <div class="login-field">
@@ -200,6 +201,7 @@
           selected_plan_message: 'الباقة المختارة مبدئيًا: {plan}',
           selected_plan_note: 'الاختيار مبدئي فقط؛ لن تُفعّل باقة مدفوعة قبل طلبها وتأكيدها.',
           tier_free: 'المجانية', tier_growth_1k: 'نمو ١٬٠٠٠', tier_growth_10k: 'نمو ١٠٬٠٠٠', tier_growth_50k: 'نمو ٥٠٬٠٠٠', tier_unlimited: 'غير المحدودة',
+          required_fields_hint: 'كل الحقول مطلوبة ما عدا رقم الواتساب.',
           username_label: 'اسم المستخدم',
           username_placeholder: 'اكتب اسم المستخدم',
           username_help: 'حروف لاتينية صغيرة وأرقام وشرطة أو شرطة سفلية، 20 حرفًا كحد أقصى.',
@@ -240,6 +242,7 @@
           selected_plan_message: 'Your intended plan: {plan}',
           selected_plan_note: 'Your choice is only an intention. A paid plan will not activate until requested and confirmed.',
           tier_free: 'Free', tier_growth_1k: 'Growth 1K', tier_growth_10k: 'Growth 10K', tier_growth_50k: 'Growth 50K', tier_unlimited: 'Unlimited',
+          required_fields_hint: 'All fields are required except the WhatsApp number.',
           username_label: 'Username',
           username_placeholder: 'Enter username',
           username_help: 'Lowercase Latin letters, digits, hyphen or underscore, up to 20 characters.',
