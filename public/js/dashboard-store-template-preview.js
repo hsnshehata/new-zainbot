@@ -184,13 +184,29 @@
     // Named handler, attached only while the panel is open and removed with the
     // same reference. While open it claims the Escape it handles, so a second
     // dialog or page-level Escape handler never sees it.
+    function ownsEvent(target) {
+      if (!target) return false;
+      if (button && (target === button || (button.contains && button.contains(target)))) return true;
+      return !!(panel && panel.contains && panel.contains(target));
+    }
+
+    function panelVisible() {
+      if (!panel) return false;
+      if (panel.hidden === true) return false;
+      if (panel.getAttribute && panel.getAttribute('hidden') !== null) return false;
+      return true;
+    }
+
     function onKeydown(ev) {
-      if (!open) return;
-      if (ev && (ev.key === 'Escape' || ev.key === 'Esc')) {
-        if (ev.preventDefault) ev.preventDefault();
-        if (ev.stopPropagation) ev.stopPropagation();
-        close();
-      }
+      if (!open || !panelVisible() || !ev) return;
+      if (ev.key !== 'Escape' && ev.key !== 'Esc') return;
+      // Escape belongs to this panel only while the event comes from inside it.
+      // An Escape raised anywhere else is left completely alone: no
+      // preventDefault, no stopPropagation, so other screens behave normally.
+      if (!ownsEvent(ev.target)) return;
+      if (ev.preventDefault) ev.preventDefault();
+      if (ev.stopPropagation) ev.stopPropagation();
+      close();
     }
 
     function onSelectChange() {
@@ -199,10 +215,12 @@
       render();
     }
 
-    button.addEventListener('click', function (ev) {
+    function onToggleClick(ev) {
       if (ev && ev.preventDefault) ev.preventDefault();
       if (open) close(); else openPanel();
-    });
+    }
+    if (button.removeEventListener) button.removeEventListener('click', onToggleClick);
+    button.addEventListener('click', onToggleClick);
     if (select && select.addEventListener) select.addEventListener('change', onSelectChange);
 
     var controller = {
@@ -213,6 +231,7 @@
       detach: function () {
         if (global.document && global.document.removeEventListener) global.document.removeEventListener('keydown', onKeydown, true);
         if (select && select.removeEventListener) select.removeEventListener('change', onSelectChange);
+        if (button && button.removeEventListener) button.removeEventListener('click', onToggleClick);
         if (active === controller) active = null;
       }
     };

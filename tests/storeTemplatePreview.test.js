@@ -252,13 +252,25 @@ test('open/close toggles aria-expanded, focus and Escape without touching the se
   assert.equal(select.writes.length, 0, 'opening must not write the select');
   assert.equal((doc.listeners.keydown || []).length, 1, 'exactly one Escape listener while open');
 
-  // Escape closes, claims the event, and restores focus to the opener.
+  // Escape raised OUTSIDE the panel is ignored completely: another screen's
+  // Escape must not be swallowed, and the panel must stay open.
+  let outsidePrevented = false;
+  let outsideStopped = false;
+  const otherScreen = makeElement(doc, 'div');
+  doc.dispatch('keydown', { key: 'Escape', target: otherScreen, preventDefault() { outsidePrevented = true; }, stopPropagation() { outsideStopped = true; } });
+  assert.equal(outsidePrevented, false, 'a foreign Escape is not preventDefault-ed');
+  assert.equal(outsideStopped, false, 'a foreign Escape is not stopped');
+  assert.equal(panel.hidden, false, 'a foreign Escape leaves the panel open');
+
+  // Escape from inside the panel closes it, claims the event, restores focus.
   button.focused = false;
   let prevented = false;
   let stopped = false;
-  doc.dispatch('keydown', { key: 'Escape', preventDefault() { prevented = true; }, stopPropagation() { stopped = true; } });
+  const insideTarget = { insidePanel: true };
+  panel.contains = (t) => t === insideTarget;
+  doc.dispatch('keydown', { key: 'Escape', target: insideTarget, preventDefault() { prevented = true; }, stopPropagation() { stopped = true; } });
   assert.equal(prevented, true);
-  assert.equal(stopped, true, 'the panel claims its Escape so no other screen reacts');
+  assert.equal(stopped, true, 'the panel claims its own Escape so no other screen reacts');
   assert.equal(button.getAttribute('aria-expanded'), 'false');
   assert.equal(panel.hidden, true);
   assert.equal(panel.innerHTML, '');
@@ -354,11 +366,15 @@ test('the native select and the save payload are untouched', () => {
 
   // The preview button must not be a submit button, and the panel must live
   // outside the <form> so nothing inside it can be submitted or serialized.
-  const buttonMarkup = storeSource.slice(storeSource.indexOf('data-store-template-preview-toggle') - 120,
-    storeSource.indexOf('data-store-template-preview-toggle') + 40);
-  assert.match(buttonMarkup, /type="button"/);
+  const toggleButtons = storeSource.match(/'<button type="button" class="btn btn-secondary btn-sm" data-store-template-preview-toggle '/g) || [];
+  assert.equal(toggleButtons.length, 2, 'create + settings both use a type=button toggle');
+  const createBtn = storeSource.slice(0, storeSource.indexOf('renderSettings'));
+  assert.match(createBtn, /data-store-template-preview-toggle/, 'create screen has the preview button');
+  assert.match(createBtn, /data-store-template-preview-panel/, 'create screen has the preview panel');
+  assert.equal((storeSource.match(/mountTemplatePreview\(el\)/g) || []).length, 2,
+    'both create and settings mount the preview');
   const formEnd = storeSource.indexOf("'<p data-store-msg aria-live=\"polite\" style=\"min-height:1.4em;\"></p></form>'");
-  const panelMarkupAt = storeSource.indexOf('data-store-template-preview-panel');
+  const panelMarkupAt = storeSource.lastIndexOf('data-store-template-preview-panel');
   assert.ok(formEnd > 0 && panelMarkupAt > formEnd, 'preview panel renders after the settings form');
 });
 
