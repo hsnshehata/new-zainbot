@@ -10,6 +10,8 @@
 
 process.env.MONGOMS_VERSION = process.env.MONGOMS_VERSION || '7.0.24';
 process.env.NODE_ENV = 'test';
+// N5 drives the real Telegram webhook, which the channel guard only lets through when channels are on.
+process.env.CHANNELS_MODE = process.env.CHANNELS_MODE || 'on';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
