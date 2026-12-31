@@ -76,14 +76,35 @@ async function gotoStore(page, base, link) {
   await page.waitForSelector('[data-add], .stk-empty, [data-open-cart]', { timeout: 15000 });
 }
 
+// Counts only cards a shopper can actually see: a hidden featured section must
+// not count, so the numbers are measured from layout, not from the DOM alone.
+const VISIBLE_CARDS = () => {
+  const visible = (el) => {
+    if (!el) return false;
+    if (el.hidden) return false;
+    const rect = el.getBoundingClientRect();
+    if (!rect.width || !rect.height) return false;
+    const style = window.getComputedStyle(el);
+    return style.display !== 'none' && style.visibility !== 'hidden' && el.offsetParent !== null;
+  };
+  const count = (root) => (root ? Array.from(root.querySelectorAll('.ed-card, .cm-card')).filter(visible).length : 0);
+  return {
+    featured: count(document.querySelector('#ed-featured')),
+    grid: count(document.querySelector('[data-grid]')),
+    total: Array.from(document.querySelectorAll('.ed-card, .cm-card')).filter(visible).length,
+  };
+};
+
 // layout5 renders a featured strip: min(n, 3) cards there, the rest in the grid
 // (at least one card stays in the grid). layout6 has no strip: everything is in
 // the grid. Duplicated or missing cards therefore fail these exact numbers.
 function expectedStruct(layout, count) {
   if (layout !== 'layout5') return { featured: 0, grid: count, total: count };
-  const featured = Math.min(count, 3);
-  const grid = Math.max(1, count - featured);
-  return { featured, grid, total: featured + grid };
+  // layout5 hides the featured strip when there are three products or fewer.
+  if (count <= 3) return { featured: 0, grid: count, total: count };
+  const featured = 3;
+  const grid = count - featured;
+  return { featured, grid, total: count };
 }
 
 async function main() {
@@ -129,29 +150,21 @@ async function main() {
           grid: (document.querySelector('[data-grid]') || { querySelectorAll: () => [] }).querySelectorAll('.ed-card, .cm-card').length,
           total: document.querySelectorAll('.ed-card, .cm-card').length,
         }))));
-        const singleStruct = await page.evaluate(() => ({
-          featured: (document.querySelector('#ed-featured') || { querySelectorAll: () => [] }).querySelectorAll('.ed-card, .cm-card').length,
-          grid: (document.querySelector('[data-grid]') || { querySelectorAll: () => [] }).querySelectorAll('.ed-card, .cm-card').length,
-          total: document.querySelectorAll('.ed-card, .cm-card').length,
-        }));
+        const singleStruct = await page.evaluate(VISIBLE_CARDS);
         assert.deepEqual(singleStruct, expectedStruct(layout, 1),
-          `${layout}: one product renders exactly the expected card structure`);
+          `${layout}: one product shows exactly the expected number of visible cards`);
         await page.close();
       }
       {
         const page = await openPage(browser, base);
         await gotoStore(page, base, 'kit-main');
-        const manyStruct = await page.evaluate(() => ({
-          featured: (document.querySelector('#ed-featured') || { querySelectorAll: () => [] }).querySelectorAll('.ed-card, .cm-card').length,
-          grid: (document.querySelector('[data-grid]') || { querySelectorAll: () => [] }).querySelectorAll('.ed-card, .cm-card').length,
-          total: document.querySelectorAll('.ed-card, .cm-card').length,
-          ids: Array.from(document.querySelectorAll('.ed-card [data-add], .cm-card [data-add]')).map((b) => b.getAttribute('data-add')).sort(),
-        }));
+        const manyStruct = await page.evaluate(VISIBLE_CARDS);
         const expected = expectedStruct(layout, 6);
-        assert.deepEqual({ featured: manyStruct.featured, grid: manyStruct.grid, total: manyStruct.total }, expected,
-          `${layout}: six products render exactly the expected card structure (no duplicated cards)`);
+        assert.deepEqual(manyStruct, expected,
+          `${layout}: six products show exactly the expected number of visible cards (no duplicated cards)`);
         const seededIds = mainStore.products.map((p) => String(p._id)).sort();
-        assert.deepEqual(Array.from(new Set(manyStruct.ids)), seededIds,
+        const renderedIds = await page.evaluate(() => Array.from(document.querySelectorAll('.ed-card [data-add], .cm-card [data-add]')).map((b) => b.getAttribute('data-add')));
+        assert.deepEqual(Array.from(new Set(renderedIds)).sort(), seededIds,
           `${layout}: every seeded product is rendered by id (no missing, no unknown)`);
         await page.close();
       }
@@ -259,12 +272,14 @@ async function main() {
             const record = { code, delay, subtotal, sentAt: Date.now(), arrivedAt: null };
             validateSeq.push(record);
             await new Promise((r) => setTimeout(r, delay));
-            record.arrivedAt = Date.now();
-            return req.respond({
+            const responded = req.respond({
               status: 200,
               contentType: 'application/json',
               body: JSON.stringify({ code, discount, total: subtotal - discount }),
             });
+            await responded;
+            record.arrivedAt = Date.now();
+            return responded;
           }
           return req.continue();
         });
