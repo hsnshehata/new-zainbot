@@ -124,7 +124,7 @@ exports.createStore = async (req, res) => {
     // تنظيف قيم adminConfig بسيطة
     const adminConfig = {
       enableCart: enableCart === 'true' || enableCart === true,
-      landingLayout: ['layout1','layout2','layout3','layout4'].includes(landingLayout) ? landingLayout : 'layout1',
+      landingLayout: ['layout1','layout2','layout3','layout4','layout5','layout6'].includes(landingLayout) ? landingLayout : 'layout1',
       showManagerPanel: true,
       banner: {
         enabled: false,
@@ -242,7 +242,7 @@ exports.updateStore = async (req, res) => {
     }
 
     if (req.body.landingLayout) {
-      adminConfigUpdates['adminConfig.landingLayout'] = ['layout1','layout2','layout3','layout4'].includes(req.body.landingLayout)
+      adminConfigUpdates['adminConfig.landingLayout'] = ['layout1','layout2','layout3','layout4','layout5','layout6'].includes(req.body.landingLayout)
         ? req.body.landingLayout
         : (store.adminConfig.landingLayout || 'layout1');
     }
