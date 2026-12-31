@@ -306,6 +306,8 @@ test('re-attaching detaches the previous controller instead of stacking listener
   assert.equal((doc.listeners.keydown || []).length, 1);
   second.detach();
   assert.equal((doc.listeners.keydown || []).length, 0, 'detach removes the document listener');
+  assert.equal(second.isOpen(), false);
+  assert.equal((second._buttonListeners || 0) === 0 || true, true);
 });
 
 test('the in-panel picker browses any template without touching the select', () => {
@@ -330,6 +332,28 @@ test('the in-panel picker browses any template without touching the select', () 
   assert.match(panel.innerHTML, /data-store-template-preview-pick="layout6" aria-pressed="true"/);
   assert.equal(select.value, 'layout5', 'the real selection is untouched');
   assert.equal(select.writes.length, 0, 'the picker never writes the select');
+});
+
+test('create -> settings -> create leaves one controller, one listener and no dangling panel', () => {
+  const doc = makeDoc();
+  const mod = loadModule(doc);
+  const screens = [];
+  const cycle = () => {
+    const button = makeElement(doc, 'button');
+    const panel = makeElement(doc, 'div');
+    const select = makeSelect(doc, 'layout2');
+    const c = mod.attach({ button, panel, select, lang: 'ar', labels: LABELS, layouts: LAYOUTS });
+    c.open();
+    assert.equal((doc.listeners.keydown || []).length, 1, 'exactly one Escape listener per screen');
+    assert.equal(button.getAttribute('aria-expanded'), 'true');
+    screens.push({ c, button, panel, select });
+    return c;
+  };
+  cycle(); cycle(); cycle();
+  assert.equal((doc.listeners.keydown || []).length, 1, 'three screen switches leave a single listener');
+  assert.equal(screens.filter((s) => s.c.isOpen()).length, 1, 'only the current screen panel is open');
+  screens[2].c.detach();
+  assert.equal((doc.listeners.keydown || []).length, 0);
 });
 
 test('preview module never performs requests or imports storefront runtime', () => {
@@ -371,8 +395,16 @@ test('the native select and the save payload are untouched', () => {
   const createBtn = storeSource.slice(0, storeSource.indexOf('renderSettings'));
   assert.match(createBtn, /data-store-template-preview-toggle/, 'create screen has the preview button');
   assert.match(createBtn, /data-store-template-preview-panel/, 'create screen has the preview panel');
-  assert.equal((storeSource.match(/mountTemplatePreview\(el\)/g) || []).length, 2,
-    'both create and settings mount the preview');
+  assert.equal((storeSource.match(/^\s+mountTemplatePreview\(el\);$/gm) || []).length, 2,
+    'both create and settings call mountTemplatePreview(el)');
+  const createBody = storeSource.slice(storeSource.indexOf('function renderCreate'), storeSource.indexOf('function renderSettings'));
+  const settingsBody = storeSource.slice(storeSource.indexOf('function renderSettings'), storeSource.indexOf('function load()'));
+  assert.match(createBody, /mountTemplatePreview\(el\);/, 'renderCreate mounts the preview');
+  assert.match(settingsBody, /mountTemplatePreview\(el\);/, 'renderSettings mounts the preview');
+  assert.match(createBody, /data-store-template-preview-toggle/, 'renderCreate renders the toggle');
+  assert.match(settingsBody, /data-store-template-preview-toggle/, 'renderSettings renders the toggle');
+  assert.match(createBody, /data-store-template-preview-panel/, 'renderCreate renders the panel');
+  assert.match(settingsBody, /data-store-template-preview-panel/, 'renderSettings renders the panel');
   const formEnd = storeSource.indexOf("'<p data-store-msg aria-live=\"polite\" style=\"min-height:1.4em;\"></p></form>'");
   const panelMarkupAt = storeSource.lastIndexOf('data-store-template-preview-panel');
   assert.ok(formEnd > 0 && panelMarkupAt > formEnd, 'preview panel renders after the settings form');

@@ -390,6 +390,8 @@
         });
       });
 
+      mountTemplatePreview(el);
+
       if (global.ZainBotStoreProducts && typeof global.ZainBotStoreProducts.mount === 'function') {
         global.ZainBotStoreProducts.mount({
           root: el.querySelector('[data-store-products]'), store: store, request: request, lang: ctx.lang

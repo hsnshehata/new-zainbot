@@ -229,6 +229,8 @@
       isOpen: function () { return open; },
       currentLayout: currentLayout,
       detach: function () {
+        // Leaving a screen closes its panel: no dangling panel, no listener.
+        if (open) close();
         if (global.document && global.document.removeEventListener) global.document.removeEventListener('keydown', onKeydown, true);
         if (select && select.removeEventListener) select.removeEventListener('change', onSelectChange);
         if (button && button.removeEventListener) button.removeEventListener('click', onToggleClick);
