@@ -11,7 +11,7 @@ const svg='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.or
 const b=await puppeteer.launch({headless:true,args:['--no-sandbox']});
 const f=v=>{v/=255;return v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4)};const L=c=>.2126*f(c[0])+.7152*f(c[1])+.0722*f(c[2]);const ratio=(a,c)=>{const x=L(a),y=L(c);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
 const sels={title:'.product-detail .title',price:'.product-detail .price-line .now',was:'.product-detail .price-line .was',desc:'.product-detail .desc',label:'.product-detail .option-group label',pill:'.product-detail .offer-pill',btnPrimary:'.product-detail .actions .btn-primary',btnShare:'.product-detail [data-share]',btnBack:'.product-detail [data-close]'};
-const brands=[['none',undefined],['black','#000000'],['dark','#111111'],['blue','#4f46e5'],['green','#16a34a'],['red','#e11d48'],['lightyellow','#fde68a'],['yellow','#ffff00'],['white','#ffffff'],['lightgrey','#e5e7eb']];
+const brands=[['none',undefined],['black','#000000'],['dark','#111111'],['blue','#4f46e5'],['green','#16a34a'],['red','#e11d48'],['lightyellow','#fde68a'],['yellow','#ffff00'],['white','#ffffff'],['lightgrey','#e5e7eb'],['grey777','#777777'],['grey7a','#7a7a7a'],['grey7c','#7c7c7c']];
 const rows=[];let min=99;
 for (const [name,color] of brands){
  const st=await new Store({userId:new mongoose.Types.ObjectId(),storeName:'m'+name,storeLink:name,templateId:1,primaryColor:color,adminConfig:{enableCart:true,landingLayout:'layout3'}}).save({validateBeforeSave:false});
