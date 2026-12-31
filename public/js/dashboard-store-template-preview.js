@@ -55,6 +55,22 @@
     return !!(row && row[lang === 'en' ? 'en' : 'ar']);
   }
 
+  // The panel carries its own layout picker: browsing another template never
+  // touches the real <select>, so the saved choice stays exactly as it was.
+  function pickerMarkup(options) {
+    var ids = options.layouts || [];
+    if (!ids.length) return '';
+    var labels = options.labels || {};
+    var label = typeof options.labelFor === 'function' ? options.labelFor : function (id) { return id; };
+    return '<div role="group" aria-label="' + esc(labels.choose || '') + '" style="display:flex;gap:8px;flex-wrap:wrap;">' +
+      ids.map(function (id) {
+        var on = id === options.layout;
+        return '<button type="button" class="btn btn-sm ' + (on ? 'btn-primary' : 'btn-secondary') + '" ' +
+          'data-store-template-preview-pick="' + esc(id) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+          esc(String(label(id))) + '</button>';
+      }).join('') + '</div>';
+  }
+
   function altText(labels, layoutLabel, width, variant) {
     var what = variant === 'catalog' ? (labels.catalog || labels.alt) : labels.alt;
     return layoutLabel + ' — ' + (what || '') + ' (' + width + 'px)';
@@ -80,6 +96,7 @@
       '<h4 id="storeTemplatePreviewTitle" style="margin:0;font-size:15px;">' + esc(labels.title || '') + ' — ' + esc(layoutLabel) + '</h4>' +
       '<button type="button" class="btn btn-secondary btn-sm" data-store-template-preview-close aria-label="' + esc(labels.close || '') + '">' +
       esc(labels.close || '') + '</button></div>' +
+      pickerMarkup(options) +
       '<p style="margin:0;font-size:12px;line-height:1.7;color:var(--text-muted);">' + esc(labels.note || '') + '</p>' +
       '<div style="display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));align-items:start;">' +
       figure(390, labels.mobile || '') + figure(1280, labels.desktop || '') +
@@ -105,21 +122,36 @@
     if (!button || !panel) return null;
     var lastFocus = null;
     var open = false;
+    // null = follow the real select; a layout id = the panel's own choice.
+    var picked = null;
 
     function currentLayout() {
+      if (picked && ASSETS[picked]) return picked;
       var value = select && select.value;
       return ASSETS[value] ? value : 'layout1';
     }
 
     function render() {
+      var layout = currentLayout();
       panel.innerHTML = panelMarkup({
-        layout: currentLayout(),
+        layout: layout,
         lang: options.lang,
         labels: labels,
-        layoutLabel: options.layoutLabel ? options.layoutLabel(currentLayout()) : currentLayout()
+        layouts: options.layouts || [],
+        labelFor: options.layoutLabel,
+        layoutLabel: options.layoutLabel ? options.layoutLabel(layout) : layout
       });
       var closeBtn = panel.querySelector('[data-store-template-preview-close]');
       if (closeBtn && closeBtn.addEventListener) closeBtn.addEventListener('click', close);
+      Array.prototype.forEach.call(panel.querySelectorAll('[data-store-template-preview-pick]'), function (btn) {
+        btn.addEventListener('click', function (ev) {
+          if (ev && ev.preventDefault) ev.preventDefault();
+          picked = btn.getAttribute('data-store-template-preview-pick');
+          render();
+          var again = panel.querySelector('[data-store-template-preview-pick="' + picked + '"]');
+          if (again && again.focus) again.focus();
+        });
+      });
       return closeBtn;
     }
 
@@ -131,6 +163,7 @@
       panel.removeAttribute('hidden');
       if (panel.hidden !== undefined) panel.hidden = false;
       button.setAttribute('aria-expanded', 'true');
+      if (global.document && global.document.addEventListener) global.document.addEventListener('keydown', onKeydown, true);
       if (closeBtn && closeBtn.focus) closeBtn.focus();
     }
 
@@ -141,21 +174,28 @@
       if (panel.hidden !== undefined) panel.hidden = true;
       panel.innerHTML = '';
       button.setAttribute('aria-expanded', 'false');
+      picked = null;
+      if (global.document && global.document.removeEventListener) global.document.removeEventListener('keydown', onKeydown, true);
       var target = lastFocus && lastFocus.focus ? lastFocus : button;
       if (target && target.focus) target.focus();
       lastFocus = null;
     }
 
+    // Named handler, attached only while the panel is open and removed with the
+    // same reference. While open it claims the Escape it handles, so a second
+    // dialog or page-level Escape handler never sees it.
     function onKeydown(ev) {
       if (!open) return;
       if (ev && (ev.key === 'Escape' || ev.key === 'Esc')) {
         if (ev.preventDefault) ev.preventDefault();
+        if (ev.stopPropagation) ev.stopPropagation();
         close();
       }
     }
 
     function onSelectChange() {
       if (!open) return;
+      picked = null;
       render();
     }
 
@@ -164,7 +204,6 @@
       if (open) close(); else openPanel();
     });
     if (select && select.addEventListener) select.addEventListener('change', onSelectChange);
-    if (global.document && global.document.addEventListener) global.document.addEventListener('keydown', onKeydown);
 
     var controller = {
       open: openPanel,
@@ -172,7 +211,7 @@
       isOpen: function () { return open; },
       currentLayout: currentLayout,
       detach: function () {
-        if (global.document && global.document.removeEventListener) global.document.removeEventListener('keydown', onKeydown);
+        if (global.document && global.document.removeEventListener) global.document.removeEventListener('keydown', onKeydown, true);
         if (select && select.removeEventListener) select.removeEventListener('change', onSelectChange);
         if (active === controller) active = null;
       }
@@ -184,6 +223,7 @@
   global.ZainBotStoreTemplatePreview = {
     attach: attach,
     panelMarkup: panelMarkup,
+    pickerMarkup: pickerMarkup,
     imageSrc: imageSrc,
     hasCatalog: hasCatalog,
     altText: altText,

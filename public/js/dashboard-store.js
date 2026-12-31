@@ -61,7 +61,8 @@
       preview_mobile: 'Mobile 390px',
       preview_desktop: 'Desktop 1280px',
       preview_alt: 'static template preview',
-      preview_catalog: 'Catalog section'
+      preview_catalog: 'Catalog section',
+      preview_choose: 'Preview another template'
     },
     ar: {
       title: 'المتجر',
@@ -116,7 +117,8 @@
       preview_mobile: 'موبايل 390 بكسل',
       preview_desktop: 'ديسكتوب 1280 بكسل',
       preview_alt: 'معاينة ثابتة للقالب',
-      preview_catalog: 'قسم المنتجات'
+      preview_catalog: 'قسم المنتجات',
+      preview_choose: 'اعرض قالب تاني'
     }
   };
 
@@ -370,8 +372,9 @@
           labels: {
             title: t('preview_title'), close: t('preview_close'), note: t('preview_note'),
             mobile: t('preview_mobile'), desktop: t('preview_desktop'), alt: t('preview_alt'),
-            catalog: t('preview_catalog')
+            catalog: t('preview_catalog'), choose: t('preview_choose')
           },
+          layouts: LAYOUTS,
           layoutLabel: function (id) { return t(id); }
         });
       }

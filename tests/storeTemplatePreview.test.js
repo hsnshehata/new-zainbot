@@ -64,7 +64,28 @@ function makeElement(doc, tag) {
     getAttribute(name) { return attrs[name] === undefined ? null : attrs[name]; },
     removeAttribute(name) { delete attrs[name]; },
     focus() { this.focused = true; doc.activeElement = this; },
+    querySelectorAll(selector) {
+      const pick = /\[data-store-template-preview-pick\]/;
+      if (pick.test(selector)) {
+        this._picks = this._picks || {};
+        const ids = [...this.innerHTML.matchAll(/data-store-template-preview-pick="([^"]+)"/g)].map((m) => m[1]);
+        return ids.map((id) => {
+          if (!this._picks[id]) {
+            const btn = makeElement(doc, 'button');
+            btn.getAttribute = (name) => (name === 'data-store-template-preview-pick' ? id : attrs[name] === undefined ? null : attrs[name]);
+            this._picks[id] = btn;
+          }
+          return this._picks[id];
+        });
+      }
+      return [];
+    },
     querySelector(selector) {
+      const pickMatch = selector.match(/^\[data-store-template-preview-pick="([^"]+)"\]$/);
+      if (pickMatch) {
+        const all = this.querySelectorAll('[data-store-template-preview-pick]');
+        return all.find((b) => b.getAttribute('data-store-template-preview-pick') === pickMatch[1]) || null;
+      }
       if (selector === '[data-store-template-preview-close]') {
         if (!this.innerHTML.includes('data-store-template-preview-close')) return null;
         this._close = this._close || makeElement(doc, 'button');
@@ -168,7 +189,8 @@ test('panel markup is bilingual, scalable and says it carries no store data', ()
   const doc = makeDoc();
   const mod = loadModule(doc);
 
-  const en = mod.panelMarkup({ layout: 'layout5', lang: 'en', labels: LABELS, layoutLabel: 'Template 5 — Editorial' });
+  const nameFor = (id) => ({ layout1: 'Template 1', layout2: 'Template 2', layout3: 'Template 3', layout5: 'Template 5 — Editorial', layout6: 'Template 6 — Commerce' })[id];
+  const en = mod.panelMarkup({ layout: 'layout5', lang: 'en', labels: LABELS, layouts: LAYOUTS, labelFor: nameFor, layoutLabel: 'Template 5 — Editorial' });
   assert.match(en, /dir="ltr"/);
   assert.match(en, /src="\/img\/store-templates\/layout5-en-390\.png"/);
   assert.match(en, /src="\/img\/store-templates\/layout5-en-1280\.png"/);
@@ -177,6 +199,9 @@ test('panel markup is bilingual, scalable and says it carries no store data', ()
   assert.match(en, /Mobile 390px/);
   assert.match(en, /Desktop 1280px/);
   assert.match(en, /role="region"/, 'panel is a labelled region');
+  assert.match(en, /role="group" aria-label="[^"]*"/, 'the in-panel layout picker is a labelled group');
+  assert.match(en, /data-store-template-preview-pick="layout5" aria-pressed="true"/, 'current layout is pressed');
+  assert.match(en, /data-store-template-preview-pick="layout1" aria-pressed="false"/);
   assert.match(en, /aria-labelledby="storeTemplatePreviewTitle"/);
   assert.match(en, /id="storeTemplatePreviewTitle"/, 'the labelled heading exists');
   assert.match(en, /height:auto/, 'aspect ratio preserved on scale');
@@ -188,12 +213,13 @@ test('panel markup is bilingual, scalable and says it carries no store data', ()
 
   const ar = mod.panelMarkup({ layout: 'layout6', lang: 'ar', labels: LABELS, layoutLabel: 'القالب السادس — Commerce' });
   assert.match(ar, /dir="rtl"/);
+  assert.match(ar, /dir="rtl"/);
   assert.match(ar, /layout6-ar-390\.png/);
   assert.match(ar, /alt="القالب السادس — Commerce — static template preview \(1280px\)"/);
 
   // layout3 carries the extra catalog frames next to the hero ones.
   const withCatalog = { ...LABELS, catalog: 'Catalog section' };
-  const l3 = mod.panelMarkup({ layout: 'layout3', lang: 'en', labels: withCatalog, layoutLabel: 'Template 3' });
+  const l3 = mod.panelMarkup({ layout: 'layout3', lang: 'en', labels: withCatalog, layouts: LAYOUTS, labelFor: nameFor, layoutLabel: 'Template 3' });
   assert.match(l3, /layout3-en-390\.png/);
   assert.match(l3, /layout3-en-1280\.png/);
   assert.match(l3, /layout3-en-390-catalog\.png/);
@@ -218,20 +244,27 @@ test('open/close toggles aria-expanded, focus and Escape without touching the se
   });
 
   assert.equal(button.getAttribute('aria-expanded'), null);
+  assert.equal((doc.listeners.keydown || []).length, 0, 'no document listener before the panel opens');
   button.dispatch('click', { preventDefault() {} });
   assert.equal(button.getAttribute('aria-expanded'), 'true');
   assert.equal(panel.hidden, false);
   assert.match(panel.innerHTML, /layout3-en-390\.png/, 'preview shows the selected layout');
   assert.equal(select.writes.length, 0, 'opening must not write the select');
+  assert.equal((doc.listeners.keydown || []).length, 1, 'exactly one Escape listener while open');
 
-  // Escape closes and restores focus to the opener.
+  // Escape closes, claims the event, and restores focus to the opener.
   button.focused = false;
-  doc.dispatch('keydown', { key: 'Escape', preventDefault() {} });
+  let prevented = false;
+  let stopped = false;
+  doc.dispatch('keydown', { key: 'Escape', preventDefault() { prevented = true; }, stopPropagation() { stopped = true; } });
+  assert.equal(prevented, true);
+  assert.equal(stopped, true, 'the panel claims its Escape so no other screen reacts');
   assert.equal(button.getAttribute('aria-expanded'), 'false');
   assert.equal(panel.hidden, true);
   assert.equal(panel.innerHTML, '');
   assert.equal(button.focused, true, 'focus returns to the preview button');
   assert.equal(select.writes.length, 0, 'closing must not write the select');
+  assert.equal((doc.listeners.keydown || []).length, 0, 'the Escape listener is removed with the same reference');
 
   // Re-open, then switch the select: the preview follows, the selection stays.
   button.dispatch('click', { preventDefault() {} });
@@ -250,14 +283,41 @@ test('re-attaching detaches the previous controller instead of stacking listener
   const doc = makeDoc();
   const mod = loadModule(doc);
   const first = mod.attach({ button: makeElement(doc, 'button'), panel: makeElement(doc, 'div'), select: makeSelect(doc, 'layout1'), lang: 'en', labels: LABELS });
+  assert.equal((doc.listeners.keydown || []).length, 0, 'attaching alone adds nothing');
+  first.open();
   assert.equal((doc.listeners.keydown || []).length, 1);
-  assert.equal(first.isOpen(), false);
 
   const second = mod.attach({ button: makeElement(doc, 'button'), panel: makeElement(doc, 'div'), select: makeSelect(doc, 'layout2'), lang: 'ar', labels: LABELS });
-  assert.equal((doc.listeners.keydown || []).length, 1, 'no keydown listener leak on re-render');
+  assert.equal((doc.listeners.keydown || []).length, 0, 're-attach detaches the previous controller');
   assert.notEqual(second, first);
+  second.open();
+  assert.equal((doc.listeners.keydown || []).length, 1);
   second.detach();
   assert.equal((doc.listeners.keydown || []).length, 0, 'detach removes the document listener');
+});
+
+test('the in-panel picker browses any template without touching the select', () => {
+  const doc = makeDoc();
+  const mod = loadModule(doc);
+  const button = makeElement(doc, 'button');
+  const panel = makeElement(doc, 'div');
+  const select = makeSelect(doc, 'layout5');
+  const names = { layout1: 'Template 1', layout2: 'Template 2', layout3: 'Template 3', layout5: 'Template 5', layout6: 'Template 6' };
+  mod.attach({
+    button, panel, select, lang: 'en', labels: LABELS, layouts: LAYOUTS,
+    layoutLabel: (id) => names[id],
+  });
+  button.dispatch('click', { preventDefault() {} });
+  assert.match(panel.innerHTML, /layout5-en-390\.png/, 'opens on the real selection');
+
+  const picks = panel.querySelectorAll('[data-store-template-preview-pick]');
+  assert.equal(picks.length, 5, 'every template is browsable from the panel');
+  picks.find((b) => b.getAttribute('data-store-template-preview-pick') === 'layout6')
+    .dispatch('click', { preventDefault() {} });
+  assert.match(panel.innerHTML, /layout6-en-390\.png/, 'preview switches to the browsed template');
+  assert.match(panel.innerHTML, /data-store-template-preview-pick="layout6" aria-pressed="true"/);
+  assert.equal(select.value, 'layout5', 'the real selection is untouched');
+  assert.equal(select.writes.length, 0, 'the picker never writes the select');
 });
 
 test('preview module never performs requests or imports storefront runtime', () => {
