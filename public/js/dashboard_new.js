@@ -2864,6 +2864,12 @@
   // 5. ORDERS & APPOINTMENTS LOADER
   let ordersList = [];
   let bookingsList = [];
+  // Display-only state: a failed load keeps its error/retry row, and a list that
+  // has no answer yet must not claim to be successfully empty.
+  let ordersListFailed = false;
+  let bookingsListFailed = false;
+  let ordersListLoaded = false;
+  let bookingsListLoaded = false;
   let notificationRecipientsList = [];
 
   // D05a/b: the two lists load INDEPENDENTLY — a bookings failure never
@@ -2886,6 +2892,8 @@
       if (run !== ordersRun || String(currentBot?._id) !== botId) return 'stale';
       if (!(orderRes && orderRes.success)) throw new Error('Orders unavailable');
       ordersList = orderRes.data || [];
+      ordersListFailed = false;
+      ordersListLoaded = true;
       renderOrders();
       updateOrdersAndBookingsKPIs();
       return true;
@@ -2894,8 +2902,10 @@
       if (run !== ordersRun || String(currentBot?._id) !== botId) return 'stale';
       if (ordersTableBody) {
         if (ordersList.length > 0) {
+          ordersListFailed = false;
           notifyDashboard('error', 'orders_refresh_failed');
         } else {
+          ordersListFailed = true;
           ordersListErrorRow(ordersTableBody, t.orders_load_error, 'retryOrdersList', t);
         }
       }
@@ -2910,6 +2920,8 @@
       if (run !== ordersRun || String(currentBot?._id) !== botId) return 'stale';
       if (!(bookingRes && bookingRes.success)) throw new Error('Bookings unavailable');
       bookingsList = bookingRes.data || [];
+      bookingsListFailed = false;
+      bookingsListLoaded = true;
       renderBookings();
       updateOrdersAndBookingsKPIs();
       return true;
@@ -2918,8 +2930,10 @@
       if (run !== ordersRun || String(currentBot?._id) !== botId) return 'stale';
       if (bookingsTableBody) {
         if (bookingsList.length > 0) {
+          bookingsListFailed = false;
           notifyDashboard('error', 'bookings_refresh_failed');
         } else {
+          bookingsListFailed = true;
           ordersListErrorRow(bookingsTableBody, t.bookings_load_error, 'retryBookingsList', t);
         }
       }
@@ -2943,6 +2957,10 @@
       ordersList = [];
       bookingsList = [];
       ordersBotId = null;
+      ordersListFailed = false;
+      bookingsListFailed = false;
+      ordersListLoaded = false;
+      bookingsListLoaded = false;
       updateOrdersAndBookingsKPIs();
       renderOrders();
       renderBookings();
@@ -2954,6 +2972,10 @@
       ordersBotId = botId;
       ordersList = [];
       bookingsList = [];
+      ordersListFailed = false;
+      bookingsListFailed = false;
+      ordersListLoaded = false;
+      bookingsListLoaded = false;
       updateOrdersAndBookingsKPIs();
       renderOrders();
       renderBookings();
@@ -3024,12 +3046,24 @@
   function renderOrders() {
     const ordersTableBody = document.getElementById('ordersTableBody');
     if (!ordersTableBody) return;
-    ordersTableBody.innerHTML = '';
     const t = translations[currentLanguage] || translations.en;
+
+    // A failed load keeps an error row (re-rendered so a language switch is translated).
+    if (ordersListFailed && ordersList.length === 0) {
+      ordersListErrorRow(ordersTableBody, t.orders_load_error, 'retryOrdersList', t);
+      return;
+    }
+    // No answer yet: never claim a successful empty list.
+    if (!ordersListLoaded) {
+      ordersTableBody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--text-muted); padding:24px;">${currentBot ? t.orders_loading : t.feedback_no_bot}</td></tr>`;
+      return;
+    }
+    ordersTableBody.innerHTML = '';
 
     const filtered = getFilteredOrders();
     if (filtered.length === 0) {
-      ordersTableBody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--text-muted); padding:24px;">${t.orders_empty}</td></tr>`;
+      const emptyKey = ordersList.length > 0 ? 'orders_no_match' : 'orders_empty';
+      ordersTableBody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--text-muted); padding:24px;">${t[emptyKey]}</td></tr>`;
       return;
     }
 
@@ -3071,12 +3105,22 @@
   function renderBookings() {
     const bookingsTableBody = document.getElementById('bookingsTableBody');
     if (!bookingsTableBody) return;
-    bookingsTableBody.innerHTML = '';
     const t = translations[currentLanguage] || translations.en;
+
+    if (bookingsListFailed && bookingsList.length === 0) {
+      ordersListErrorRow(bookingsTableBody, t.bookings_load_error, 'retryBookingsList', t);
+      return;
+    }
+    if (!bookingsListLoaded) {
+      bookingsTableBody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--text-muted); padding:24px;">${currentBot ? t.bookings_loading : t.feedback_no_bot}</td></tr>`;
+      return;
+    }
+    bookingsTableBody.innerHTML = '';
 
     const filtered = getFilteredBookings();
     if (filtered.length === 0) {
-      bookingsTableBody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--text-muted); padding:24px;">${t.bookings_empty}</td></tr>`;
+      const emptyKey = bookingsList.length > 0 ? 'bookings_no_match' : 'bookings_empty';
+      bookingsTableBody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--text-muted); padding:24px;">${t[emptyKey]}</td></tr>`;
       return;
     }
 
