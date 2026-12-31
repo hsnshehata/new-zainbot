@@ -256,6 +256,24 @@
     return defaultResponse;
   }
 
+  // The preview supports a small, literal-text formatting subset for replies.
+  // Build text nodes, not HTML, and leave unmatched or user-written markers as text.
+  function renderDemoReplyText(bubble, text) {
+    const value = String(text);
+    const pattern = /(^|[^*\\])\*\*([^*\n]+)\*\*(?!\*)/g;
+    let cursor = 0;
+    for (const match of value.matchAll(pattern)) {
+      if (!match[2].trim()) continue;
+      const start = match.index + match[1].length;
+      if (start > cursor) bubble.appendChild(document.createTextNode(value.slice(cursor, start)));
+      const strong = document.createElement('strong');
+      strong.textContent = match[2];
+      bubble.appendChild(strong);
+      cursor = match.index + match[0].length;
+    }
+    if (cursor < value.length) bubble.appendChild(document.createTextNode(value.slice(cursor)));
+  }
+
   function appendMessage(text, type) {
     const msgEl = document.createElement('div');
     msgEl.className = `demo-msg demo-msg-${type}`;
@@ -275,7 +293,8 @@
     const bubble = document.createElement('div');
     bubble.className = 'msg-bubble';
     bubble.style.whiteSpace = 'pre-line';
-    bubble.textContent = text;
+    if (type === 'out') renderDemoReplyText(bubble, text);
+    else bubble.textContent = text;
     msgEl.appendChild(bubble);
 
     demoChatBody.appendChild(msgEl);
