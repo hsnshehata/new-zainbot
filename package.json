@@ -13,6 +13,7 @@
     "dev": "nodemon server/server.js",
     "test": "node scripts/run-tests.js",
     "test:browser:dashboard": "node scripts/run-dashboard-browser-tests.js",
+    "test:browser:storefront": "node tests/browser/storefrontKit.browser.js",
     "build:web": "node scripts/build-web.js",
     "build:win": "pkg . --targets node18-win-x64 --output dist/zainbot-win.exe",
     "build:linux": "pkg . --targets node18-linux-x64 --output dist/zainbot-linux",
