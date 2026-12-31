@@ -145,11 +145,6 @@ async function main() {
       {
         const page = await openPage(browser, base);
         await gotoStore(page, base, 'kit-single');
-        console.log('DEBUG_SINGLE', layout, JSON.stringify(await page.evaluate(() => ({
-          featured: (document.querySelector('#ed-featured') || { querySelectorAll: () => [] }).querySelectorAll('.ed-card, .cm-card').length,
-          grid: (document.querySelector('[data-grid]') || { querySelectorAll: () => [] }).querySelectorAll('.ed-card, .cm-card').length,
-          total: document.querySelectorAll('.ed-card, .cm-card').length,
-        }))));
         const singleStruct = await page.evaluate(VISIBLE_CARDS);
         assert.deepEqual(singleStruct, expectedStruct(layout, 1),
           `${layout}: one product shows exactly the expected number of visible cards`);
