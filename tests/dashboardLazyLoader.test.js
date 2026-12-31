@@ -44,12 +44,19 @@ function fakeDocument({ failOn = null } = {}) {
 test('the feature map names real files and the store is one feature', () => {
   const { FEATURES } = fresh();
   assert.ok(Array.isArray(FEATURES.store));
-  assert.equal(FEATURES.store.length, 5);
+  assert.equal(new Set(FEATURES.store).size, FEATURES.store.length, 'no file is listed twice');
   for (const file of FEATURES.store) {
-    assert.match(file, /^\/js\/[a-z0-9-]+\.js$/, `${file} must be a bare /js path`);
+    assert.match(file, /^\/js\/[a-z0-9-]+\.js(\?v=[A-Za-z0-9._-]+)?$/, `${file} must be a /js path`);
   }
-  assert.ok(FEATURES.store.includes('/js/dashboard-store.js'));
-  assert.ok(FEATURES.store.includes('/js/dashboard-store-orders.js'));
+  const paths = FEATURES.store.map((f) => f.split('?')[0]).sort();
+  assert.deepEqual(paths, [
+    '/js/cloudinary-delivery.js',
+    '/js/dashboard-store-coupons.js',
+    '/js/dashboard-store-orders.js',
+    '/js/dashboard-store-products.js',
+    '/js/dashboard-store-template-preview.js',
+    '/js/dashboard-store.js',
+  ].sort(), 'the store feature loads exactly these files');
 });
 
 test('the version is appended once, and an explicit version wins', () => {
@@ -61,12 +68,12 @@ test('the version is appended once, and an explicit version wins', () => {
 });
 
 test('loading a feature injects each of its files exactly once', async () => {
-  const { loadFeature, isLoaded, FEATURES, ASSET_VERSION } = fresh();
+  const { loadFeature, isLoaded, FEATURES, scriptUrl } = fresh();
   const doc = fakeDocument();
   await loadFeature('store', { document: doc });
   assert.deepEqual(
     doc.appended.sort(),
-    FEATURES.store.map((f) => `${f}?v=${ASSET_VERSION}`).sort()
+    FEATURES.store.map((f) => scriptUrl(f)).sort()
   );
   assert.equal(isLoaded('store'), true);
 });
