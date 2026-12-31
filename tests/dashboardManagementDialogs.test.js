@@ -40,7 +40,7 @@ test('agentModal open/save/close run the shared lifecycle with agent-only scope'
   const openStart = dashboardScript.indexOf('function openAgentModal(bot = null)');
   const openBlock = dashboardScript.slice(openStart, openStart + 800);
   assert.match(openBlock, /if \(!agentModal \|\| !form\) return;/);
-  assert.match(dashboardScript, /enforceToolAndSkillTierLimits\(\);\s+openAgentDialog\(\);/);
+  assert.match(dashboardScript, /enforceToolAndSkillTierLimits\(\);\s+setAgentCreateStep\(bot \? 'edit' : 'basics'\);\s+openAgentDialog\(\);/);
   const helperStart = dashboardScript.indexOf('const openAgentDialog = () =>');
   assert.notEqual(helperStart, -1, 'Missing openAgentDialog helper');
   const helper = dashboardScript.slice(helperStart, helperStart + 900);
@@ -59,7 +59,7 @@ test('agentModal open/save/close run the shared lifecycle with agent-only scope'
 
 test('agent permissions, tier limits and payload shape are untouched', () => {
   // Tier enforcement still gates the open path and every tool/skill toggle.
-  assert.match(dashboardScript, /enforceToolAndSkillTierLimits\(\);\s+openAgentDialog\(\);/);
+  assert.match(dashboardScript, /enforceToolAndSkillTierLimits\(\);\s+setAgentCreateStep\(bot \? 'edit' : 'basics'\);\s+openAgentDialog\(\);/);
   assert.match(
     dashboardScript,
     /\['agentToolBooking', 'agentToolOrders', 'agentToolWhatsapp', 'agentToolTelegram', 'agentToolSalesRecovery', 'agentToolDailyDigest', 'agentToolSalesUpsell'\]\.forEach/
