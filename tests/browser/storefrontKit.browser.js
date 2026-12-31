@@ -21,17 +21,6 @@ const puppeteer = require('puppeteer');
 
 const LAYOUTS = ['layout5', 'layout6'];
 
-async function boot() {
-  const db = await MongoMemoryServer.create();
-  process.env.MONGODB_URI = db.getUri('storefront-kit-tests');
-  await mongoose.connect(process.env.MONGODB_URI);
-  const app = require('../../server/server');
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, '127.0.0.1', () => resolve(s));
-  });
-  return { db, server, base: `http://127.0.0.1:${server.address().port}` };
-}
-
 async function seed() {
   const Store = require('../../server/models/Store');
   const Product = require('../../server/models/Product');
@@ -87,15 +76,29 @@ async function gotoStore(page, base, link) {
   await page.waitForSelector('[data-add], .stk-empty, [data-open-cart]', { timeout: 15000 });
 }
 
+// layout5 renders a featured strip: min(n, 3) cards there, the rest in the grid
+// (at least one card stays in the grid). layout6 has no strip: everything is in
+// the grid. Duplicated or missing cards therefore fail these exact numbers.
+function expectedStruct(layout, count) {
+  if (layout !== 'layout5') return { featured: 0, grid: count, total: count };
+  const featured = Math.min(count, 3);
+  const grid = Math.max(1, count - featured);
+  return { featured, grid, total: featured + grid };
+}
+
 async function main() {
   let db = null;
   let server = null;
   let browser = null;
   try {
-    const booted = await boot();
-    db = booted.db;
-    server = booted.server;
-    const base = booted.base;
+    db = await MongoMemoryServer.create();
+    process.env.MONGODB_URI = db.getUri('storefront-kit-tests');
+    await mongoose.connect(process.env.MONGODB_URI);
+    const app = require('../../server/server');
+    server = await new Promise((resolve) => {
+      const s2 = app.listen(0, '127.0.0.1', () => resolve(s2));
+    });
+    const base = `http://127.0.0.1:${server.address().port}`;
     const { empty, single, main: mainStore } = await seed();
     const Store = require('../../server/models/Store');
     const cartKey = `zain_cart_${mainStore.store._id}`;
@@ -121,26 +124,35 @@ async function main() {
       {
         const page = await openPage(browser, base);
         await gotoStore(page, base, 'kit-single');
-        const singleCount = await page.evaluate(() => {
-          const buttons = Array.from(document.querySelectorAll('[data-add]'));
-          return { nodes: buttons.length, ids: Array.from(new Set(buttons.map((b) => b.getAttribute('data-add')))) };
-        });
-        assert.deepEqual(singleCount.ids, [String(single.products[0]._id)], `${layout}: the only product is the only id rendered`);
-        assert.ok(singleCount.nodes >= 1, `${layout}: one product renders at least one card node`);
+        console.log('DEBUG_SINGLE', layout, JSON.stringify(await page.evaluate(() => ({
+          featured: (document.querySelector('#ed-featured') || { querySelectorAll: () => [] }).querySelectorAll('.ed-card, .cm-card').length,
+          grid: (document.querySelector('[data-grid]') || { querySelectorAll: () => [] }).querySelectorAll('.ed-card, .cm-card').length,
+          total: document.querySelectorAll('.ed-card, .cm-card').length,
+        }))));
+        const singleStruct = await page.evaluate(() => ({
+          featured: (document.querySelector('#ed-featured') || { querySelectorAll: () => [] }).querySelectorAll('.ed-card, .cm-card').length,
+          grid: (document.querySelector('[data-grid]') || { querySelectorAll: () => [] }).querySelectorAll('.ed-card, .cm-card').length,
+          total: document.querySelectorAll('.ed-card, .cm-card').length,
+        }));
+        assert.deepEqual(singleStruct, expectedStruct(layout, 1),
+          `${layout}: one product renders exactly the expected card structure`);
         await page.close();
       }
       {
         const page = await openPage(browser, base);
         await gotoStore(page, base, 'kit-main');
-        const manyCount = await page.evaluate(() => {
-          const buttons = Array.from(document.querySelectorAll('[data-add]'));
-          return { nodes: buttons.length, ids: buttons.map((b) => b.getAttribute('data-add')).sort() };
-        });
+        const manyStruct = await page.evaluate(() => ({
+          featured: (document.querySelector('#ed-featured') || { querySelectorAll: () => [] }).querySelectorAll('.ed-card, .cm-card').length,
+          grid: (document.querySelector('[data-grid]') || { querySelectorAll: () => [] }).querySelectorAll('.ed-card, .cm-card').length,
+          total: document.querySelectorAll('.ed-card, .cm-card').length,
+          ids: Array.from(document.querySelectorAll('.ed-card [data-add], .cm-card [data-add]')).map((b) => b.getAttribute('data-add')).sort(),
+        }));
+        const expected = expectedStruct(layout, 6);
+        assert.deepEqual({ featured: manyStruct.featured, grid: manyStruct.grid, total: manyStruct.total }, expected,
+          `${layout}: six products render exactly the expected card structure (no duplicated cards)`);
         const seededIds = mainStore.products.map((p) => String(p._id)).sort();
-        assert.deepEqual(Array.from(new Set(manyCount.ids)), seededIds,
-          `${layout}: every seeded product is rendered exactly once by id (no missing, no unknown)`);
-        assert.ok(manyCount.nodes >= seededIds.length,
-          `${layout}: card nodes cover every product (${manyCount.nodes} nodes; layout5 repeats the featured cards)`);
+        assert.deepEqual(Array.from(new Set(manyStruct.ids)), seededIds,
+          `${layout}: every seeded product is rendered by id (no missing, no unknown)`);
         await page.close();
       }
 
@@ -244,8 +256,10 @@ async function main() {
               const raw = (document.querySelector('[data-cart-total]') || {}).textContent || '0';
               return Number(String(raw).replace(/[^0-9.]/g, '')) || 0;
             });
-            validateSeq.push({ code, delay, subtotal, sentAt: Date.now() });
+            const record = { code, delay, subtotal, sentAt: Date.now(), arrivedAt: null };
+            validateSeq.push(record);
             await new Promise((r) => setTimeout(r, delay));
+            record.arrivedAt = Date.now();
             return req.respond({
               status: 200,
               contentType: 'application/json',
@@ -324,8 +338,13 @@ async function main() {
         assert.doesNotMatch(afterStale.msg, /5\.00/, `${layout}: the delayed response is ignored`);
         const staleCalls = validateSeq.filter((c) => c.code === 'SLOW' || c.code === 'FAST');
         assert.ok(staleCalls.length >= 2, `${layout}: both coupon requests reached the server (${JSON.stringify(validateSeq)})`);
-        assert.equal(staleCalls[staleCalls.length - 2].code, 'SLOW', `${layout}: the slow request went first`);
-        assert.equal(staleCalls[staleCalls.length - 1].code, 'FAST', `${layout}: the fast request went second`);
+        const slow = staleCalls[staleCalls.length - 2];
+        const fast = staleCalls[staleCalls.length - 1];
+        assert.equal(slow.code, 'SLOW', `${layout}: the slow request went first`);
+        assert.equal(fast.code, 'FAST', `${layout}: the fast request went second`);
+        assert.ok(slow.arrivedAt && fast.arrivedAt, `${layout}: both responses arrived`);
+        assert.ok(slow.arrivedAt > fast.arrivedAt,
+          `${layout}: the slow response arrived after the fast one (slow ${slow.arrivedAt} > fast ${fast.arrivedAt})`);
         assert.ok(staleCalls[staleCalls.length - 1].subtotal > 0, `${layout}: the mock derived its total from the real subtotal`);
 
         // 6) AR/EN
