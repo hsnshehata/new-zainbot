@@ -42,26 +42,45 @@ test('layout3 top bar cart and support buttons are gated', () => {
   assert.match(supportLines[0], /\$\{\(store\?\.adminConfig\?\.supportWidget\?\.enabled && store\?\.adminConfig\?\.supportWidget\?\.chatLink\)\?/);
 });
 
+const vm = require('node:vm');
+const extract = (source, from, to) => {
+  const i = source.indexOf(from);
+  const j = source.indexOf(to, i + from.length);
+  assert.ok(i >= 0 && j > i, `missing ${from}`);
+  return source.slice(i, j);
+};
+// Render the real footer with the file's own locale helpers and socialIcons.
+function footerRenderer(name, source) {
+  const helpers = name === 'layout3'
+    ? extract(source, 'function text(', 'function productHref(')
+    : extract(source, 'function uiText(', 'function productHref(');
+  const socialStart = source.indexOf('function socialIcons(');
+  const social = source.slice(socialStart, source.indexOf('\n  function ', socialStart + 10));
+  const footer = extract(source, 'function renderFooter(store){', '  function attachInteractions(root, ctx){');
+  const S = {
+    esc: String, img: String,
+    url: (u) => u || '#', digits: (v) => String(v).replace(/\D/g, ''),
+    tel: (v) => String(v), mail: (v) => String(v),
+  };
+  const ctx = { S, window: {}, document: { documentElement: { lang: 'ar' } } };
+  return vm.runInNewContext(`${helpers}\n${social}\n${footer}\nrenderFooter`, ctx);
+}
+
 for (const [name, source] of [['layout1', layout1], ['layout2', layout2], ['layout3', layout3]]) {
   test(`${name} footer hides an empty follow-us column and an empty contact column`, () => {
-    const socialLines = lineWith(source, '<strong>تابعنا</strong>');
-    assert.equal(socialLines.length, 1);
-    const socialIndex = source.indexOf('<strong>تابعنا</strong>');
-    const socialWrapper = source.slice(Math.max(0, socialIndex - 80), socialIndex);
-    assert.match(socialWrapper, /\$\{socials\?`<div>/, 'follow-us column must be conditional on socials');
+    const renderFooter = footerRenderer(name, source);
+    const empty = renderFooter({ storeName: 'Demo', footerText: '' });
+    assert.ok(!empty.includes('تابعنا'), 'follow-us column must be hidden when there are no socials');
+    assert.ok(!empty.includes('تواصل معنا'), 'contact column must be hidden when there are no contacts');
 
-    const contactIndex = source.indexOf('<strong>تواصل معنا</strong>');
-    assert.notEqual(contactIndex, -1);
-    const contactWrapper = source.slice(Math.max(0, contactIndex - 120), contactIndex);
-    assert.match(contactWrapper, /\$\{\(hasContacts\|\|actions\)\?`<div>/, 'contact column must be conditional');
+    const withSocial = renderFooter({ storeName: 'Demo', socialLinks: { facebook: 'https://facebook.com/demo' } });
+    assert.ok(withSocial.includes('تابعنا'), 'follow-us column shows when socials exist');
+    assert.ok(!withSocial.includes('تواصل معنا'), 'contact column stays hidden without contacts');
 
-    const hasContacts = lineWith(source, 'const hasContacts = Boolean(');
-    assert.equal(hasContacts.length, 1, 'hasContacts must be computed from the contact fields');
-    assert.match(hasContacts[0], /whatsapp/);
-    assert.match(hasContacts[0], /mobilePhone/);
-    assert.match(hasContacts[0], /landline/);
-    assert.match(hasContacts[0], /email/);
-    assert.match(hasContacts[0], /address/);
+    for (const field of ['whatsapp', 'mobilePhone', 'landline', 'email', 'address']) {
+      const withContact = renderFooter({ storeName: 'Demo', [field]: field === 'email' ? 'a@b.co' : '0100000000' });
+      assert.ok(withContact.includes('تواصل معنا'), `contact column shows when ${field} is set`);
+    }
   });
 }
 
