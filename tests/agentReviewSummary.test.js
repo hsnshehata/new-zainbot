@@ -12,6 +12,12 @@ const root = path.join(__dirname, '..');
 const HTML = fs.readFileSync(path.join(root, 'public/dashboard.html'), 'utf8');
 const JS = fs.readFileSync(path.join(root, 'public/js/dashboard_new.js'), 'utf8');
 
+const REAL_TRANSLATIONS = (() => {
+  const sandbox = { window: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'public/js/dashboard-translations.js'), 'utf8'), sandbox, { filename: 'dashboard-translations.js' });
+  return sandbox.window.DASHBOARD_TRANSLATIONS;
+})();
+
 const FORM_START = HTML.indexOf('<form id="agentForm">');
 const FORM_END = HTML.indexOf('</form>', FORM_START);
 const FORM = HTML.slice(FORM_START, FORM_END);
@@ -151,6 +157,7 @@ function el(extra){
     addEventListener(type, fn){ (node._handlers[type] = node._handlers[type] || []).push(fn); },
     fire(type, event){ (node._handlers[type] || []).forEach((fn) => fn(event)); },
     querySelector(sel){ return node._q && node._q[sel] ? node._q[sel] : null; },
+    contains(){ return node._contains === true; },
     querySelectorAll(){ return []; },
     classList: { toggle(){}, add(){}, remove(){}, contains(){ return false; } },
     closest(sel){ return sel === '.agent-adv-group' ? (node._group || null) : null; }
@@ -166,12 +173,30 @@ function harness(){
   const nodes = {
     agentForm: form, agentCreateBasicsIntro: el(), agentCreateReviewIntro: el(), agentCreateAdvanced: el(),
     agentCreateNext: el(), agentCreateBack: el(), agentName: el(), agentReviewSummary: el({ hidden: true }),
-    agentInstructions: field
+    agentInstructions: field,
+    agentReplyMode: el({ value: 'auto' }),
+    agentAutoReplyEnabled: el({ checked: true }),
+    agentToolBooking: el({ checked: true }),
+    agentBookingWorkingHours: el({ value: '09:00 - 22:00' }),
+    agentBookingDefaultService: el({ value: 'استشارة' }),
+    agentToolSalesRecovery: el({ checked: true }),
+    agentSalesRecoveryDelay: el({ value: '4', selectedIndex: 1, options: [{ textContent: '2 Hours' }, { textContent: '4 Hours' }] }),
+    agentSalesRecoveryMsg: el({ value: 'رسالة المتابعة' }),
+    agentToolDailyDigest: el({ checked: true }),
+    agentDailyDigestChannel: el({ value: 'all', selectedIndex: 0, options: [{ textContent: 'Telegram, WhatsApp & Dashboard' }] }),
+    agentDailyDigestTime: el({ value: '21:00' }),
+    agentToolSalesUpsell: el({ checked: true }),
+    agentSalesTone: el({ value: 'consultative', selectedIndex: 0, options: [{ textContent: 'Consultative & Helpful' }] }),
+    agentMaxDiscount: el({ value: '5', selectedIndex: 1, options: [{ textContent: 'No discounts (0%)' }, { textContent: 'Up to 5% discount' }] }),
+    agentToolOrders: el({ checked: true }),
+    agentToolWhatsapp: el({ checked: true }),
+    agentToolWhatsappReactions: el({ checked: false }),
+    agentToolTelegram: el({ checked: true })
   };
   const g = globalThis;
   const saved = { document: g.document, translations: g.translations, currentLanguage: g.currentLanguage };
   g.document = { getElementById: (id) => nodes[id] || null, querySelectorAll: () => [], createElement: () => el() };
-  g.translations = { ar: { agent_review_summary_title: 'المراجعة' }, en: {} };
+  g.translations = REAL_TRANSLATIONS;
   g.currentLanguage = 'ar';
 
   const a = JS.indexOf('function resetAgentReviewSummary(');
@@ -233,9 +258,10 @@ test('the summary is cleared for every mode that is not the review step', () => 
   } finally { h.done(); }
 });
 
-test('the markup ships three open groups and a summary slot inside the advanced block', () => {
+test('the markup ships three collapsed groups and a summary slot inside the advanced block', () => {
   const advanced = FORM.slice(FORM.indexOf('id="agentCreateAdvanced"'));
-  assert.equal((advanced.match(/<details class="agent-adv-group" open>/g) || []).length, 3);
+  assert.equal((advanced.match(/<details class="agent-adv-group">/g) || []).length, 3);
+  assert.equal((advanced.match(/<details class="agent-adv-group" open>/g) || []).length, 0, 'a new agent starts collapsed');
   assert.equal((advanced.match(/<\/details>/g) || []).length, 3);
   assert.match(advanced, /<div id="agentReviewSummary" class="agent-review-summary" hidden><\/div>/);
   assert.equal((HTML.match(/<details/g) || []).length, (HTML.match(/<\/details>/g) || []).length, 'details tags balance in the whole file');
@@ -261,5 +287,149 @@ test('editing a field on the review step refreshes the summary immediately', () 
     h.form.fire('input', { target: h.nodes.agentName });
     assert.equal(box.hidden, true, 'basics stays free of the summary');
     assert.deepEqual(box.children, []);
+  } finally { h.done(); }
+});
+
+test('create opens collapsed, edit stays open, and Back keeps the merchant choice', () => {
+  assert.match(JS, /document\.querySelectorAll\('#agentCreateAdvanced \.agent-adv-group'\)\.forEach\(\(group\) => \{ group\.open = Boolean\(bot\); \}\);/,
+    'openAgentModal decides the initial state from the mode');
+  const h = harness();
+  try {
+    const groups = [el({ open: false }), el({ open: false }), el({ open: false })];
+    const savedQuery = globalThis.document.querySelectorAll;
+    globalThis.document.querySelectorAll = (sel) => (sel === '#agentCreateAdvanced .agent-adv-group' ? groups : []);
+    // edit mode opens every group
+    groups.forEach((g) => { g.open = Boolean({ _id: 'bot1' }); });
+    assert.ok(groups.every((g) => g.open), 'edit shows every group');
+    // create mode collapses them
+    groups.forEach((g) => { g.open = Boolean(null); });
+    assert.ok(groups.every((g) => !g.open), 'create starts collapsed');
+    // the merchant opens one, then Back -> Review: the step functions never touch `open`
+    groups[1].open = true;
+    h.form.dataset.createStep = 'review';
+    globalThis.setAgentCreateStep('basics');
+    globalThis.setAgentCreateStep('review');
+    assert.equal(groups[1].open, true, 'the opened group survives Back -> Review');
+    assert.equal(groups[0].open, false, 'the closed ones stay closed');
+    globalThis.document.querySelectorAll = savedQuery;
+  } finally { h.done(); }
+});
+
+test('a language switch refreshes the summary too', () => {
+  assert.match(JS, /renderOnboarding\(\);\n    renderAgentReviewSummary\(\);\n    renderCatalogStatus\(\);/,
+    'applyLanguage rebuilds the summary after the i18n pass');
+  const h = harness();
+  try {
+    const box = h.nodes.agentReviewSummary;
+    h.form.dataset.createStep = 'review';
+    h.nodes.agentName.value = 'اسم';
+    globalThis.renderAgentReviewSummary();
+    assert.equal(box.hidden, false);
+    assert.equal(box.children[0].textContent, 'المراجعة', 'the heading follows the current language');
+    globalThis.currentLanguage = 'en';
+    globalThis.renderAgentReviewSummary();
+    assert.equal(box.children[0].textContent, 'Review', 'the heading switched language');
+  } finally { h.done(); }
+});
+
+test('a select change refreshes the summary after the reply-mode sync', () => {
+  const h = harness();
+  try {
+    const box = h.nodes.agentReviewSummary;
+    const values = () => (box.children[1] ? box.children[1].children : []).map((node) => node.textContent);
+    h.form.dataset.createStep = 'review';
+    globalThis.renderAgentReviewSummary();
+    assert.ok(values().includes('مفعّل'), 'auto reply starts on');
+    // the shipped sync: choosing manual turns the auto-reply checkbox off
+    h.nodes.agentReplyMode.value = 'manual';
+    globalThis.document.getElementById('agentAutoReplyEnabled').checked = false;
+    h.form.fire('change', { target: h.nodes.agentReplyMode });
+    assert.ok(values().includes('مقفول'), 'the summary shows the synced auto-reply state');
+    assert.ok(!values().includes('مفعّل'), 'the stale state is gone');
+  } finally { h.done(); }
+});
+
+test('typing keeps the open details open and the focus where it was', () => {
+  const h = harness();
+  try {
+    const box = h.nodes.agentReviewSummary;
+    const details = el({ open: false, className: 'agent-review-details' });
+    // the rebuilt box exposes the details it had before the rebuild
+    box._q = { '.agent-review-details': details };
+    h.form.dataset.createStep = 'review';
+    h.nodes.agentName.value = 'أ';
+    globalThis.renderAgentReviewSummary();
+    const built = box.children[2];
+    assert.equal(built.open, false, 'a closed list stays closed');
+    // the merchant opens "show every setting" and keeps typing
+    built.open = true;
+    box._q['.agent-review-details'] = built;
+    h.nodes.agentName.value = 'أح';
+    h.form.fire('input', { target: h.nodes.agentName });
+    assert.equal(box.children[2].open, true, 'the open list survives the next keystroke');
+    h.nodes.agentName.value = 'أحم';
+    h.form.fire('input', { target: h.nodes.agentName });
+    assert.equal(box.children[2].open, true, 'and the one after that');
+    // focus inside the summary is put back on the rebuilt summary element
+    box._q['.agent-review-details'] = box.children[2];
+    box._contains = true;
+    globalThis.document.activeElement = el({});
+    h.form.fire('input', { target: h.nodes.agentName });
+    const summaryNode = box.children[2].children[0];
+    assert.equal(summaryNode._focused, true, 'focus returns to the summary control');
+  } finally { h.done(); }
+});
+
+test('the sub-values of an enabled tool show, read-only, and vanish with it', () => {
+  const h = harness();
+  try {
+    const box = h.nodes.agentReviewSummary;
+    const pairs = () => {
+      const list = box.children[1];
+      const out = {};
+      for (let i = 0; i + 1 < list.children.length; i += 2) out[list.children[i].textContent] = list.children[i + 1].textContent;
+      return out;
+    };
+    h.form.dataset.createStep = 'review';
+    globalThis.renderAgentReviewSummary();
+    const ar = REAL_TRANSLATIONS.ar;
+    let rows = pairs();
+    assert.equal(rows[ar.agent_booking_hours_label], '09:00 - 22:00');
+    assert.equal(rows[ar.agent_booking_service_label], 'استشارة');
+    assert.equal(rows[ar.agent_recovery_delay_label], '4 Hours', 'the delay shows the option text');
+    assert.equal(rows[ar.agent_recovery_msg_label], 'رسالة المتابعة');
+    assert.equal(rows[ar.agent_digest_channel_label], 'Telegram, WhatsApp & Dashboard');
+    assert.equal(rows[ar.agent_digest_time_label], '21:00');
+    assert.equal(rows[ar.agent_sales_tone_label], 'Consultative & Helpful');
+    assert.equal(rows[ar.agent_max_discount_label], 'Up to 5% discount');
+    // switching the tool off removes its sub-values
+    h.nodes.agentToolSalesUpsell.checked = false;
+    globalThis.renderAgentReviewSummary();
+    rows = pairs();
+    assert.equal(rows[ar.agent_sales_tone_label], undefined, 'a disabled tool drops its tone');
+    assert.equal(rows[ar.agent_max_discount_label], undefined, 'a disabled tool drops its discount');
+    assert.ok(rows[ar.agent_booking_hours_label], 'the other enabled tools keep theirs');
+    // the language switch translates the labels and the option text stays the site's own
+    globalThis.currentLanguage = 'en';
+    globalThis.renderAgentReviewSummary();
+    rows = pairs();
+    assert.equal(rows[REAL_TRANSLATIONS.en.agent_booking_hours_label], '09:00 - 22:00');
+    assert.ok(REAL_TRANSLATIONS.en.agent_booking_hours_label !== ar.agent_booking_hours_label, 'labels differ by language');
+  } finally { h.done(); }
+});
+
+test('a value with no Arabic letter is laid out left to right', () => {
+  const h = harness();
+  try {
+    const box = h.nodes.agentReviewSummary;
+    h.nodes.agentName.value = 'وكيل الدعم';
+    h.form.dataset.createStep = 'review';
+    globalThis.renderAgentReviewSummary();
+    const list = box.children[1];
+    const byLabel = {};
+    for (let i = 0; i + 1 < list.children.length; i += 2) byLabel[list.children[i].textContent] = list.children[i + 1];
+    const ar = REAL_TRANSLATIONS.ar;
+    assert.equal(byLabel[ar.agent_booking_hours_label].dir, 'ltr', 'a time range keeps its order');
+    assert.equal(byLabel[ar.agent_name].dir, undefined, 'an Arabic value keeps the page direction');
   } finally { h.done(); }
 });
