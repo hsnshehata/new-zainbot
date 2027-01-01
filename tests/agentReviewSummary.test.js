@@ -1,0 +1,242 @@
+'use strict';
+// P2-02: the agent modal's review step. The summary is display-only, so this
+// file pins the three things that must never drift: the 26 controls, the save
+// payload, and the wizard wiring that opens a collapsed group on a bad field.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const root = path.join(__dirname, '..');
+const HTML = fs.readFileSync(path.join(root, 'public/dashboard.html'), 'utf8');
+const JS = fs.readFileSync(path.join(root, 'public/js/dashboard_new.js'), 'utf8');
+
+const FORM_START = HTML.indexOf('<form id="agentForm">');
+const FORM_END = HTML.indexOf('</form>', FORM_START);
+const FORM = HTML.slice(FORM_START, FORM_END);
+
+function attrs(tag){
+  const get = (name) => {
+    const m = new RegExp(name + '="([^"]*)"').exec(tag);
+    return m ? m[1] : null;
+  };
+  return { id: get('id'), name: get('name'), type: get('type'), value: get('value'), checked: /\bchecked\b/.test(tag) };
+}
+
+function controls(){
+  const out = [];
+  const re = /<(input|select|textarea)\b([^>]*)>/g;
+  let m;
+  while ((m = re.exec(FORM))) out.push(Object.assign({ tag: m[1] }, attrs(m[2])));
+  return out;
+}
+
+test('the 26 controls keep their id, name, value and checked state', () => {
+  const list = controls();
+  const expected = {
+    agentInstructions: { tag: 'textarea', value: null, checked: false },
+    agentObjectives: { tag: 'textarea', value: null, checked: false },
+    agentHandoffKeywords: { tag: 'input', value: null, checked: false },
+    agentReplyMode: { tag: 'select', value: null, checked: false },
+    agentAutoReplyEnabled: { tag: 'input', value: null, checked: true },
+    agentToolBooking: { tag: 'input', value: null, checked: true },
+    agentBookingWorkingHours: { tag: 'input', value: '09:00 - 22:00', checked: false },
+    agentBookingDefaultService: { tag: 'input', value: 'استشارة / موعد', checked: false },
+    agentToolOrders: { tag: 'input', value: null, checked: true },
+    agentToolWhatsapp: { tag: 'input', value: null, checked: true },
+    agentToolWhatsappReactions: { tag: 'input', value: null, checked: false },
+    agentToolTelegram: { tag: 'input', value: null, checked: true },
+    agentToolSalesRecovery: { tag: 'input', value: null, checked: true },
+    agentSalesRecoveryDelay: { tag: 'select', value: null, checked: false },
+    agentSalesRecoveryMsg: { tag: 'input', value: null, checked: false },
+    agentToolDailyDigest: { tag: 'input', value: null, checked: true },
+    agentDailyDigestChannel: { tag: 'select', value: null, checked: false },
+    agentDailyDigestTime: { tag: 'input', value: '21:00', checked: false },
+    agentToolSalesUpsell: { tag: 'input', value: null, checked: true },
+    agentSalesTone: { tag: 'select', value: null, checked: false },
+    agentMaxDiscount: { tag: 'select', value: null, checked: false },
+  };
+  for (const [id, want] of Object.entries(expected)){
+    const got = list.filter((c) => c.id === id);
+    assert.equal(got.length, 1, id + ' must appear exactly once');
+    assert.equal(got[0].tag, want.tag, id + ' tag');
+    assert.equal(got[0].value, want.value, id + ' value');
+    assert.equal(got[0].checked, want.checked, id + ' checked');
+  }
+  const skills = list.filter((c) => c.name === 'agentSkill');
+  assert.equal(skills.length, 5, 'five agentSkill checkboxes');
+  assert.deepEqual(skills.map((s) => s.id), [null, null, null, null, null]);
+  assert.deepEqual(FORM.match(/name="agentSkill" value="([a-z_]+)"/g).map((s) => s.split('"')[3]),
+    ['sales_consultant', 'appointment_scheduler', 'order_manager', 'support_specialist', 'winback_agent']);
+  assert.ok(skills.every((s) => s.checked), 'all five skills default to checked');
+  assert.equal(Object.keys(expected).length + skills.length, 26, 'twenty-six controls');
+});
+
+test('every tool and skill checkbox keeps its label as the direct parent', () => {
+  // enforceToolAndSkillTierLimits dims chk.parentElement; a wrapper breaks it.
+  for (const id of ['agentToolBooking', 'agentToolOrders', 'agentToolWhatsapp', 'agentToolWhatsappReactions',
+    'agentToolTelegram', 'agentToolSalesRecovery', 'agentToolDailyDigest', 'agentToolSalesUpsell']){
+    const at = FORM.indexOf('id="' + id + '"');
+    assert.ok(at > 0, id + ' exists');
+    const before = FORM.slice(Math.max(0, at - 400), at);
+    const lastOpen = before.lastIndexOf('<label');
+    assert.ok(lastOpen >= 0, id + ' must be inside a label');
+    const between = before.slice(lastOpen);
+    assert.doesNotMatch(between, /<\/label>|<div\b/, id + ' must sit directly inside its label');
+  }
+  for (const m of FORM.matchAll(/<label class="checkbox-item"><input type="checkbox" name="agentSkill"/g)){
+    assert.ok(m, 'skills keep the label wrapper');
+  }
+  assert.doesNotMatch(FORM, /<div[^>]*>\s*<input[^>]*name="agentSkill"/, 'no div between the skill input and its label');
+});
+
+test('the save payload is unchanged', () => {
+  const start = JS.indexOf('const agentTools = {');
+  const end = JS.indexOf('const payload = {', start);
+  const payloadEnd = JS.indexOf('\n    };', end) + '\n    };'.length;
+  assert.ok(start > 0 && end > start && payloadEnd > end, 'payload builder must be findable');
+  const code = JS.slice(start, payloadEnd);
+  const values = {
+    agentToolBooking: true, agentBookingWorkingHours: '09:00 - 22:00', agentBookingDefaultService: 'استشارة / موعد',
+    agentToolOrders: true, agentToolWhatsapp: true, agentToolWhatsappReactions: false, agentToolTelegram: true,
+    agentToolSalesRecovery: true, agentSalesRecoveryDelay: '4', agentSalesRecoveryMsg: '', agentToolDailyDigest: true,
+    agentDailyDigestChannel: 'all', agentDailyDigestTime: '21:00', agentToolSalesUpsell: true,
+    agentSalesTone: 'consultative', agentMaxDiscount: '0',
+    agentName: ' وكيل الدعم ', agentType: 'customer_support', agentDescription: ' وصف ', agentWelcomeMessage: ' أهلاً ',
+    agentInstructions: ' كن مؤدبًا ', agentObjectives: 'حل المشكلة\nإرضاء العميل', agentHandoffKeywords: 'مدير، شكوى',
+    agentReplyMode: 'copilot', agentAutoReplyEnabled: true
+  };
+  const checkedSkills = ['sales_consultant', 'appointment_scheduler', 'order_manager', 'support_specialist'];
+  const sandbox = {
+    document: { getElementById: (id) => ({ id, value: values[id] === undefined ? '' : values[id], checked: values[id] === true }) },
+    splitValues: (value, sep) => value.split(sep).map((v) => v.trim()).filter(Boolean),
+    selectedSkills: checkedSkills,
+    result: null
+  };
+  vm.runInNewContext(code + '\nresult = payload;', sandbox, { filename: 'payload.js' });
+  assert.deepEqual(JSON.parse(JSON.stringify(sandbox.result)), {
+    name: 'وكيل الدعم',
+    agentType: 'customer_support',
+    description: 'وصف',
+    welcomeMessage: 'أهلاً',
+    customInstructions: 'كن مؤدبًا',
+    objectives: ['حل المشكلة', 'إرضاء العميل'],
+    handoffKeywords: ['مدير، شكوى'],
+    replyMode: 'copilot',
+    autoReplyEnabled: true,
+    agentTools: {
+      bookingTool: { enabled: true, workingHours: '09:00 - 22:00', defaultService: 'استشارة / موعد' },
+      orderTrackingTool: { enabled: true },
+      whatsappNotificationTool: { enabled: true },
+      whatsappReactionsTool: { enabled: false },
+      telegramNotificationTool: { enabled: true },
+      salesRecoveryTool: { enabled: true, delayHours: 4, customMessage: '' },
+      dailyDigestTool: { enabled: true, preferredChannel: 'all', digestTime: '21:00' },
+      salesUpsellTool: { enabled: true, salesTone: 'consultative', maxDiscountPercent: 0 },
+      messageClassificationTool: { enabled: true, autoTag: true }
+    },
+    agentSkills: checkedSkills
+  });
+});
+
+// --- wizard behaviour -------------------------------------------------------
+function el(extra){
+  const node = Object.assign({
+    hidden: false, disabled: false, value: '', dataset: {}, children: [], _handlers: {},
+    focus(){ node._focused = true; },
+    reportValidity(){ return true; },
+    replaceChildren(...nodes){ node.children = nodes; },
+    appendChild(c){ node.children.push(c); return c; },
+    addEventListener(type, fn){ (node._handlers[type] = node._handlers[type] || []).push(fn); },
+    fire(type, event){ (node._handlers[type] || []).forEach((fn) => fn(event)); },
+    querySelector(sel){ return node._q && node._q[sel] ? node._q[sel] : null; },
+    querySelectorAll(){ return []; },
+    classList: { toggle(){}, add(){}, remove(){}, contains(){ return false; } },
+    closest(sel){ return sel === '.agent-adv-group' ? (node._group || null) : null; }
+  }, extra || {});
+  return node;
+}
+
+function harness(){
+  const save = el();
+  const form = el({ dataset: {}, _q: { '[type="submit"]': save } });
+  const group = el({ open: false });
+  const field = el({ id: 'agentInstructions', _group: group });
+  const nodes = {
+    agentForm: form, agentCreateBasicsIntro: el(), agentCreateReviewIntro: el(), agentCreateAdvanced: el(),
+    agentCreateNext: el(), agentCreateBack: el(), agentName: el(), agentReviewSummary: el({ hidden: true }),
+    agentInstructions: field
+  };
+  const g = globalThis;
+  const saved = { document: g.document, translations: g.translations, currentLanguage: g.currentLanguage };
+  g.document = { getElementById: (id) => nodes[id] || null, querySelectorAll: () => [], createElement: () => el() };
+  g.translations = { ar: { agent_review_summary_title: 'المراجعة' }, en: {} };
+  g.currentLanguage = 'ar';
+
+  const a = JS.indexOf('function resetAgentReviewSummary(');
+  const b = JS.indexOf('function advanceAgentCreate(', a);
+  const c = JS.indexOf('\n  }\n', b) + 4;
+  vm.runInThisContext(JS.slice(a, c), { filename: 'wizard.js' });
+
+  const w = JS.indexOf("document.getElementById('agentCreateNext')?.addEventListener('click', advanceAgentCreate);");
+  const wEnd = JS.indexOf('\n  });', JS.indexOf("document.getElementById('agentCreateBack')", w)) + 5;
+  vm.runInThisContext(JS.slice(w, wEnd), { filename: 'wiring.js' });
+
+  return { nodes, form, group, field, done(){ Object.assign(g, saved); } };
+}
+
+test('the wizard moves basics to review and back without losing state', () => {
+  const h = harness();
+  try {
+    h.nodes.agentName.value = 'وكيل';
+    h.form.dataset.createStep = 'basics';
+    h.nodes.agentCreateNext.fire('click');
+    assert.equal(h.form.dataset.createStep, 'review');
+    assert.equal(h.nodes.agentCreateReviewIntro.hidden, false);
+    assert.equal(h.nodes.agentCreateAdvanced.hidden, false);
+    h.nodes.agentCreateBack.fire('click');
+    assert.equal(h.form.dataset.createStep, 'basics');
+    assert.equal(h.nodes.agentCreateAdvanced.hidden, true, 'the advanced block hides again');
+    assert.equal(h.nodes.agentName.value, 'وكيل', 'the typed name survives the round trip');
+  } finally { h.done(); }
+});
+
+test('an invalid field inside a collapsed group opens it and takes focus', () => {
+  const h = harness();
+  try {
+    h.group.open = false;
+    h.form.fire('invalid', { target: h.field });
+    assert.equal(h.group.open, true, 'the collapsed group opens');
+    assert.equal(h.field._focused, true, 'the failing field takes focus');
+    h.group.open = false;
+    h.form.fire('invalid', { target: el({}) });
+    assert.equal(h.group.open, false, 'a field outside the group opens nothing');
+  } finally { h.done(); }
+});
+
+test('the summary is cleared for every mode that is not the review step', () => {
+  const h = harness();
+  try {
+    h.nodes.agentReviewSummary.hidden = false;
+    h.nodes.agentReviewSummary.children = ['stale'];
+    h.form.dataset.createStep = 'edit';
+    globalThis.renderAgentReviewSummary();
+    assert.equal(h.nodes.agentReviewSummary.hidden, true, 'edit mode hides the summary');
+    assert.deepEqual(h.nodes.agentReviewSummary.children, [], 'edit mode drops the stale rows');
+    h.nodes.agentReviewSummary.hidden = false;
+    h.nodes.agentReviewSummary.children = ['stale'];
+    globalThis.resetAgentReviewSummary();
+    assert.equal(h.nodes.agentReviewSummary.hidden, true);
+    assert.deepEqual(h.nodes.agentReviewSummary.children, []);
+    assert.match(JS, /form\.reset\(\);\n    resetAgentReviewSummary\(\);/, 'openAgentModal clears the summary after reset');
+  } finally { h.done(); }
+});
+
+test('the markup ships three open groups and a summary slot inside the advanced block', () => {
+  const advanced = FORM.slice(FORM.indexOf('id="agentCreateAdvanced"'));
+  assert.equal((advanced.match(/<details class="agent-adv-group" open>/g) || []).length, 3);
+  assert.equal((advanced.match(/<\/details>/g) || []).length, 3);
+  assert.match(advanced, /<div id="agentReviewSummary" class="agent-review-summary" hidden><\/div>/);
+  assert.equal((HTML.match(/<details/g) || []).length, (HTML.match(/<\/details>/g) || []).length, 'details tags balance in the whole file');
+});

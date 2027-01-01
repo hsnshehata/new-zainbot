@@ -5020,14 +5020,22 @@
   // P2-02: the review step shows a read-only summary of what will be saved.
   // It only reads the form; the payload, the schema and the defaults are the
   // same objects they were before this summary existed.
+  // The summary lives inside the form, so opening the modal in any mode must
+  // clear it: a stale summary over an edit form would describe another agent.
+  function resetAgentReviewSummary() {
+    const box = document.getElementById('agentReviewSummary');
+    if (!box) return;
+    box.hidden = true;
+    box.replaceChildren();
+  }
+
   function renderAgentReviewSummary() {
     const form = document.getElementById('agentForm');
     const box = document.getElementById('agentReviewSummary');
     if (!form || !box) return;
     const t = translations[currentLanguage] || translations.en;
     if (form.dataset.createStep !== 'review') {
-      box.hidden = true;
-      box.replaceChildren();
+      resetAgentReviewSummary();
       return;
     }
     const text = (id) => (document.getElementById(id)?.value || '').trim();
@@ -5128,6 +5136,7 @@
     const form = document.getElementById('agentForm');
     if (!agentModal || !form) return;
     form.reset();
+    resetAgentReviewSummary();
     document.getElementById('agentId').value = bot?._id || '';
     document.getElementById('agentModalTitle').textContent = bot ? (translations[currentLanguage] || translations.en).agent_modal_edit : (translations[currentLanguage] || translations.en).agent_modal_create;
     
