@@ -8,6 +8,15 @@ These opt-in checks run against local synthetic fixtures, not a production store
 | `npm run test:browser:layout3-contrast:fallback` | The same 26 cases with the relative-color CSS support rule disabled | Same disposable fixture | 26 patched stylesheets, verified as parsed by the browser; MIN >= 4.5; exit 0 |
 | `npm run test:browser:storefront-scroll` | Detail scrolling on multiple storefront layouts and viewports | Disposable in-memory MongoDB + Puppeteer | `STOREFRONT_SCROLL_BROWSER_PASS`, exit 0 |
 | `npm run test:browser:chat-logo` | Dashboard chat-logo upload/preview using a generated image | Local static dashboard + mock API fixture + Puppeteer; no real upload | `CHAT_LOGO_BROWSER_PASS`, exit 0 |
+| `npm run test:browser:catalog-inventory` | Unknown-quantity storefront notice across layouts 1-3 | Disposable in-memory MongoDB + local app + Puppeteer | `CATALOG_NOTICE_PASS <layout>`, exit 0 |
+| `npm run test:browser:catalog-reconciliation` | Dashboard reconciliation preview/confirm flow | Local static dashboard + intercepted API fixture + Puppeteer; no live account or inventory write | `CATALOG_RECONCILIATION_BROWSER_PASS <dir>`, exit 0 |
+| `npm run test:browser:chat-links` | Chat link origin, deep-link and safe-markup rendering | Disposable in-memory MongoDB + stubbed AI responses + Puppeteer | `CHAT_LINK_BROWSER_PASS`, exit 0 |
+| `npm run test:browser:kit-gallery` | Detail-gallery placeholder recovery after a later broken thumbnail | Disposable in-memory MongoDB + local app + Puppeteer | `KIT_GALLERY_RECOVERY_PASS <cases>`, exit 0 |
+| `npm run test:browser:notification-content` | Notification formatter output stays literal text and inert | Puppeteer only; exported formatters, no dispatch or provider call | `NOTIFICATION_CONTENT_BROWSER_PASS`, exit 0 |
+| `npm run test:browser:storefront-content` | Hostile store/product/category text stays literal on every storefront layout | Disposable in-memory MongoDB + local app + Puppeteer | `STOREFRONT_CONTENT_BROWSER_PASS`, exit 0 |
+| `npm run test:browser:standalone` | The six standalone checks above, run one after another in this order | Same fixtures as each individual command | Each file's own pass label; the chain stops at the first non-zero exit |
+
+`npm run test:browser:standalone` covers exactly the six standalone checks listed above. The dashboard, storefront kit, layout 3 contrast (both modes), storefront scroll and chat-logo checks have their own commands and are not part of that chain; run them separately. `npm test` still collects only `*.test.js` files and never runs a `.browser.js` file.
 
 ## Environment
 
