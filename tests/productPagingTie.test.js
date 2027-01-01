@@ -117,7 +117,7 @@ test('a malformed or conflicting cursor is a clear 400, never a 500', async () =
   await fresh(3);
   const bad = await page('not-a-cursor');
   assert.equal(bad.status, 400);
-  assert.match(String(bad.body.message || ''), /after/);
+  assert.equal(bad.body.message, 'الكورسور غير صالح، ابدأ من أول القائمة.');
   const badId = await page('2026-12-20T10:00:00.000Z_nope');
   assert.equal(badId.status, 400);
   const both = await page('', '&page=2');

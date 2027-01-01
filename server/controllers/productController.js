@@ -538,7 +538,7 @@ exports.getProducts = async (req, res) => {
         const idPart = sep > 0 ? cursorRaw.slice(sep + 1) : '';
         const cDate = new Date(cPart);
         if (!cPart || !idPart || isNaN(cDate.getTime()) || !mongoose.Types.ObjectId.isValid(idPart)) {
-          return res.status(400).json({ message: 'after غير صالح.' });
+          return res.status(400).json({ message: 'الكورسور غير صالح، ابدأ من أول القائمة.' });
         }
         cursor = { createdAt: cDate, id: new mongoose.Types.ObjectId(idPart) };
       }
