@@ -402,7 +402,7 @@
 
     const sourcesList = document.getElementById('ideaSourcesList');
     if (sourcesList) {
-      const sources = Array.isArray(currentRun?.sourceReferences) && currentRun.sourceReferences.length > 0
+      const sources = Array.isArray(currentRun?.sourceReferences)
         ? currentRun.sourceReferences
         : (Array.isArray(idea.marketResearchPack?.sources) ? idea.marketResearchPack.sources : (r.sources || []));
       if (sources.length === 0) {
