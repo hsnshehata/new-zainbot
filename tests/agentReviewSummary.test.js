@@ -491,6 +491,22 @@ test('an empty booking service saves the language default, in both languages', (
   assert.equal(runPayload('جلسة', 'en'), 'جلسة', 'a typed service always wins over the default');
 });
 
+test('the working hours field keeps its left-to-right order on the Arabic page', () => {
+  const tagOf = (id) => {
+    const at = FORM.indexOf('id="' + id + '"');
+    assert.ok(at > 0, id + ' exists');
+    const rest = FORM.slice(at);
+    return rest.slice(0, rest.indexOf('>') + 1);
+  };
+  const hours = tagOf('agentBookingWorkingHours');
+  // "09:00 - 22:00" inside an RTL page renders as "22:00 - 09:00"; the field is
+  // pinned to ltr so the merchant reads the same range that gets stored.
+  assert.match(hours, /dir="ltr"/, 'the hours field is laid out left to right');
+  assert.match(hours, /value="09:00 - 22:00"/, 'the stored value is untouched');
+  const service = tagOf('agentBookingDefaultService');
+  assert.doesNotMatch(service, /dir=/, 'the service field holds Arabic, so it keeps the page direction');
+});
+
 // --- each enabled tool gates its own sub-values -----------------------------
 function rowPairs(box){
   const list = box.children[1];
