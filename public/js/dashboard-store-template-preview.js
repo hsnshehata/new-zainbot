@@ -98,6 +98,9 @@
       esc(labels.close || '') + '</button></div>' +
       pickerMarkup(options) +
       '<p style="margin:0;font-size:12px;line-height:1.7;color:var(--text-muted);">' + esc(labels.note || '') + '</p>' +
+      (labels.noteSaved
+        ? '<p data-store-preview-note-saved style="margin:0;font-size:12px;line-height:1.7;color:var(--text-muted);">' + esc(labels.noteSaved) + '</p>'
+        : '') +
       '<div style="display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));align-items:start;">' +
       figure(390, labels.mobile || '') + figure(1280, labels.desktop || '') +
       '</div>' +

@@ -402,12 +402,16 @@ test('the native select and the save payload are untouched', () => {
   const createBtn = storeSource.slice(0, storeSource.indexOf('renderSettings'));
   assert.match(createBtn, /data-store-template-preview-toggle/, 'create screen has the preview button');
   assert.match(createBtn, /data-store-template-preview-panel/, 'create screen has the preview panel');
-  assert.equal((storeSource.match(/^\s+mountTemplatePreview\(el\);$/gm) || []).length, 2,
-    'both create and settings call mountTemplatePreview(el)');
+  // The settings screen passes 'settings' so the preview can add the line about the
+  // open-store button that only that screen has; the create screen passes nothing.
+  assert.equal((storeSource.match(/^\s+mountTemplatePreview\(el\);$/gm) || []).length, 1,
+    'the create screen calls mountTemplatePreview(el)');
+  assert.equal((storeSource.match(/^\s+mountTemplatePreview\(el, 'settings'\);$/gm) || []).length, 1,
+    'the settings screen calls mountTemplatePreview(el, \'settings\')');
   const createBody = storeSource.slice(storeSource.indexOf('function renderCreate'), storeSource.indexOf('function renderSettings'));
   const settingsBody = storeSource.slice(storeSource.indexOf('function renderSettings'), storeSource.indexOf('function load()'));
   assert.match(createBody, /mountTemplatePreview\(el\);/, 'renderCreate mounts the preview');
-  assert.match(settingsBody, /mountTemplatePreview\(el\);/, 'renderSettings mounts the preview');
+  assert.match(settingsBody, /mountTemplatePreview\(el, 'settings'\);/, 'renderSettings mounts the preview with its own screen');
   assert.match(createBody, /data-store-template-preview-toggle/, 'renderCreate renders the toggle');
   assert.match(settingsBody, /data-store-template-preview-toggle/, 'renderSettings renders the toggle');
   assert.match(createBody, /data-store-template-preview-panel/, 'renderCreate renders the panel');

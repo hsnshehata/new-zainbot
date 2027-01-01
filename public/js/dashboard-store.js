@@ -57,7 +57,8 @@
       preview_open: 'Preview templates',
       preview_title: 'Template preview',
       preview_close: 'Close preview',
-      preview_note: 'Static preview images: they show the template design only, not your store data. Nothing here is saved and your template choice does not change.',
+      preview_note: 'These images show the template layout only and do not reflect unsaved appearance changes. Previewing does not save or change your selection.',
+      preview_note_saved: 'Open store shows the saved version.',
       preview_mobile: 'Mobile 390px',
       preview_desktop: 'Desktop 1280px',
       preview_alt: 'static template preview',
@@ -113,7 +114,8 @@
       preview_open: 'معاينة القوالب',
       preview_title: 'معاينة القالب',
       preview_close: 'إغلاق المعاينة',
-      preview_note: 'صور معاينة ثابتة تعرض تصميم القالب فقط، وليست بيانات متجرك. المعاينة لا تحفظ أي شيء ولا تغيّر القالب المختار.',
+      preview_note: 'الصور توضح شكل القالب فقط، ولا تعكس تغييرات المظهر غير المحفوظة. المعاينة لا تحفظ ولا تغيّر اختيارك.',
+      preview_note_saved: 'زر «فتح المتجر» يعرض النسخة المحفوظة.',
       preview_mobile: 'موبايل 390 بكسل',
       preview_desktop: 'ديسكتوب 1280 بكسل',
       preview_alt: 'معاينة ثابتة للقالب',
@@ -188,7 +190,7 @@
 
     // Both the create screen and the settings screen mount the same preview:
     // one button next to the native select, one panel outside the form.
-    function mountTemplatePreview(el) {
+    function mountTemplatePreview(el, screen) {
       if (!(global.ZainBotStoreTemplatePreview && typeof global.ZainBotStoreTemplatePreview.attach === 'function')) return;
       var button = el.querySelector('[data-store-template-preview-toggle]');
       var panel = el.querySelector('[data-store-template-preview-panel]');
@@ -200,6 +202,9 @@
         lang: ctx.lang,
         labels: {
           title: t('preview_title'), close: t('preview_close'), note: t('preview_note'),
+          // Only the settings screen has an "Open store" button, so only there does
+          // the note promise what that button shows.
+          noteSaved: screen === 'settings' ? t('preview_note_saved') : '',
           mobile: t('preview_mobile'), desktop: t('preview_desktop'), alt: t('preview_alt'),
           catalog: t('preview_catalog'), choose: t('preview_choose')
         },
@@ -390,7 +395,7 @@
         });
       });
 
-      mountTemplatePreview(el);
+      mountTemplatePreview(el, 'settings');
 
       if (global.ZainBotStoreProducts && typeof global.ZainBotStoreProducts.mount === 'function') {
         global.ZainBotStoreProducts.mount({
