@@ -78,16 +78,21 @@ test('the four new strings exist in Arabic and English and nothing else changed'
     assert.equal(hits.length, 2, key + ' must be defined once per language');
   }
   assert.match(TR, /followup_title: 'Follow-up & results'/);
-  assert.match(TR, /followup_title: 'متابعة ونتائج'/);
+  assert.match(TR, /followup_title: 'المتابعة والنتائج'/);
+  assert.match(TR, /followup_desc: 'Go straight to conversations or orders and bookings\.'/);
+  assert.match(TR, /followup_desc: 'انتقل مباشرة للمحادثات أو الطلبات والحجوزات\.'/);
   assert.match(TR, /followup_inbox_label: 'Conversations'/);
   assert.match(TR, /followup_inbox_label: 'المحادثات'/);
+  assert.match(TR, /followup_inbox_desc: 'Review customer conversations and follow up on replies\.'/);
+  assert.match(TR, /followup_inbox_desc: 'راجع محادثات العملاء وتابع الردود\.'/);
   assert.match(TR, /followup_orders_label: 'Orders & bookings'/);
   assert.match(TR, /followup_orders_label: 'الطلبات والحجوزات'/);
-  // The Arabic copy is natural Egyptian Arabic, not a word-for-word translation.
-  assert.match(TR, /followup_desc: 'طريقتين سريعتين توصل بيهم لشغل المساحة دي\.'/);
-  assert.match(TR, /followup_inbox_desc: 'كل محادثة عميل، واللي مستني رد\.'/);
-  assert.match(TR, /followup_orders_desc: 'اللي العملاء طلبوه أو حجزوه من الشات\.'/);
-  assert.equal(TR.includes('طريقين سريعين للشغل اللي مساحة الشغل دي بتنتجه'), false, 'the literal translation is gone');
+  assert.match(TR, /followup_orders_desc: 'Review orders from chats and your store, and bookings\.'/);
+  assert.match(TR, /followup_orders_desc: 'راجع الطلبات من المحادثات والمتجر، والحجوزات\.'/);
+  // The orders screen also holds store orders, so the copy must not say chats only.
+  assert.doesNotMatch(TR, /followup_orders_desc: 'اللي العملاء طلبوه أو حجزوه من الشات\.'/);
+  assert.doesNotMatch(TR, /followup_inbox_desc: 'كل محادثة عميل، واللي مستني رد\.'/);
+  assert.doesNotMatch(TR, /طريقين سريعين للشغل اللي مساحة الشغل دي بتنتجه/);
   // the card's own copy is translated, not hardcoded English only
   assert.match(CARD, /data-i18n="followup_title"/);
   assert.match(CARD, /data-i18n="followup_desc"/);
