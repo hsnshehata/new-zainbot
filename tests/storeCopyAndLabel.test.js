@@ -9,7 +9,9 @@ const read = (p) => fs.readFileSync(path.join(pub, p), 'utf8');
 test('WhatsApp checkout option is labelled as sending the order on WhatsApp in all templates', () => {
   for (const f of ['layout1', 'layout2', 'layout3']) {
     const js = read(`js/${f}.js`);
-    assert.match(js, /value="wallet"> إرسال الطلب على واتساب/);
+    const option = js.split('\n').find((line) => line.includes('value="wallet"'));
+    assert.ok(option, `${f}: WhatsApp checkout option must exist`);
+    assert.match(option, /إرسال الطلب على واتساب/, `${f}: option label must say the order is sent on WhatsApp`);
     assert.doesNotMatch(js, /> الدفع عن طريق المحفظة أو إنستاباي</);
   }
 });

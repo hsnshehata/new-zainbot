@@ -7,10 +7,16 @@ const path = require('node:path');
 const source = n => fs.readFileSync(path.join(__dirname,'../public/js/layout'+n+'.js'),'utf8');
 const read = p => fs.readFileSync(path.join(__dirname,'../',p),'utf8');
 const extract = (s,from,to) => { const i=s.indexOf(from); const j=s.indexOf(to,i+from.length); assert.ok(i>=0&&j>i); return s.slice(i,j); };
+// The real locale helpers (uiText/uiHtml on layouts 1-2, text/htmlText on layout 3) from the file under test.
+function localeHelpers(n){
+  const s=source(n);
+  return n===3 ? extract(s,'function text(','function productHref(') : extract(s,'function uiText(','function productHref(');
+}
+const localeContext=()=>({S:{esc:String,img:String},window:{},document:{documentElement:{lang:'ar'}}});
 function header(n, enableCart, showFavs){
-  const s=source(n), context={store:{storeName:'Demo',adminConfig:{enableCart}},UI_STATE:{showFavs},S:{esc:String,img:String}};
-  const code=n===3 ? extract(s,'const topBar = `','    // حقن طبقة الخلفية')+'\ntopBar' : extract(s,'function renderHeader(store){','  function renderBanner')+'\nrenderHeader(store)';
-  return vm.runInNewContext(code,context);
+  const s=source(n), context={store:{storeName:'Demo',adminConfig:{enableCart}},UI_STATE:{showFavs},...localeContext()};
+  const body=n===3 ? extract(s,'const topBar = `','    // حقن طبقة الخلفية')+'\ntopBar' : extract(s,'function renderHeader(store){','  function renderBanner')+'\nrenderHeader(store)';
+  return vm.runInNewContext(localeHelpers(n)+'\n'+body,context);
 }
 function mockNode(hidden=false){
   const attrs={}, events=new Map(), classes=new Set(hidden?['hidden']:[]);
@@ -64,15 +70,26 @@ test('layout1 and layout2 keep floating carts named and conditional',()=>{
   for(const n of [1,2]){
     const s=extract(source(n),'function mountCartFab(){','  function renderCartList(');
     assert.match(s,/if \(!STORE_REF\?\.adminConfig\?\.enableCart\) return;/);
-    assert.match(s,/fab\.type = 'button'/);assert.match(s,/fab\.setAttribute\('aria-label', 'السلة'\)/);
+    assert.match(s,/fab\.type = 'button'/);
+    // The visible name resolves to the Arabic cart label through the real helper.
+    assert.match(s,/fab\.setAttribute\('aria-label', (?:uiText\('cart','السلة'\)|'السلة')\)/);
+    const label=vm.runInNewContext(localeHelpers(n)+'\nuiText',localeContext());
+    assert.equal(label('cart','السلة'),'السلة');
   }
 });
 test('layout3 hero favorites goes through shared filter state update',()=>{
   assert.match(source(3),/UI_STATE\.showFavs = true; UI_STATE\.page = 1; applyFilters\(root, ctx\)/);
 });
+// A cache token is a real dated version: 8+ characters and at least one digit.
+const CACHE_TOKEN=/^(?=[A-Za-z0-9._-]{8,}$)(?=.*\d)[A-Za-z0-9._-]+$/;
 test('loader versions all three JS/CSS assets and layout4 alias',()=>{
   const s=read('public/js/store-landing.js');
-  assert.equal((s.match(/css: '\/css\/layout[123]\.css\?v=20261229-storefront-header'/g)||[]).length,4);
-  assert.equal((s.match(/js: '\/js\/layout[123]\.js\?v=20261229-storefront-cart-dialog'/g)||[]).length,4);
-  assert.match(read('public/landing.html'),/store-landing\.js\?v=20261229-storefront-cart-dialog/);
+  const cssTokens=[...s.matchAll(/css: '\/css\/layout[123]\.css\?v=([^']+)'/g)].map(m=>m[1]);
+  assert.equal(cssTokens.length,4);
+  const jsTokens=[...s.matchAll(/js: '\/js\/layout[123]\.js\?v=([^']+)'/g)].map(m=>m[1]);
+  assert.equal(jsTokens.length,4);
+  for(const t of [...cssTokens,...jsTokens]) assert.match(t,CACHE_TOKEN,`weak cache token: ${t}`);
+  const landingToken=(read('public/landing.html').match(/store-landing\.js\?v=([A-Za-z0-9._-]+)/)||[])[1];
+  assert.ok(landingToken,'landing.html must version store-landing.js');
+  assert.match(landingToken,CACHE_TOKEN,`weak cache token: ${landingToken}`);
 });

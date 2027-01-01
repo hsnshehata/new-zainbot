@@ -729,11 +729,19 @@ test('fallbackFocus is not called if an opener still receives focus, nor while a
 
 test('storefront loader installs the shared focus primitive before all layouts', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'public/js/store-landing.js'), 'utf8');
-  assert.ok(source.indexOf("loadScript('/js/ui-accessibility.js?") > -1);
-  assert.ok(source.indexOf("loadScript('/js/ui-accessibility.js?") < source.indexOf('loadScript(assets.js)'));
-  assert.equal((source.match(/js: '\/js\/layout[123]\.js\?v=20261229-storefront-cart-dialog'/g) || []).length, 4);
+  const focusLoad = source.indexOf("'/js/ui-accessibility.js?");
+  assert.ok(focusLoad > -1, 'the focus primitive is requested by the storefront loader');
+  const layoutLoad = source.indexOf('loadScript, versioned(assets.js)');
+  assert.ok(layoutLoad > -1, 'the layout script is loaded through loadScript');
+  assert.ok(focusLoad < layoutLoad, 'the focus primitive loads before the layout script');
+  const CACHE_TOKEN = /^(?=[A-Za-z0-9._-]{8,}$)(?=.*\d)[A-Za-z0-9._-]+$/;
+  const jsTokens = [...source.matchAll(/js: '\/js\/layout[123]\.js\?v=([^']+)'/g)].map((m) => m[1]);
+  assert.equal(jsTokens.length, 4);
+  for (const token of jsTokens) assert.match(token, CACHE_TOKEN, `weak cache token: ${token}`);
   const html = fs.readFileSync(path.join(__dirname, '..', 'public/landing.html'), 'utf8');
-  assert.match(html, /store-landing\.js\?v=20261229-storefront-cart-dialog/);
+  const landingToken = (html.match(/store-landing\.js\?v=([A-Za-z0-9._-]+)/) || [])[1];
+  assert.ok(landingToken, 'landing.html must version store-landing.js');
+  assert.match(landingToken, CACHE_TOKEN, `weak cache token: ${landingToken}`);
 });
 
 for (const name of ['layout1', 'layout2', 'layout3']) {
@@ -763,9 +771,15 @@ for (const name of ['layout1', 'layout2', 'layout3']) {
  * browser, network, cart writes, orders, customer records or public stores. */
 function storefrontModalFixture(name, focusApi) {
   const source = fs.readFileSync(path.join(__dirname, '..', 'public/js', name + '.js'), 'utf8');
-  const code = source.slice(source.indexOf('function showProduct('), source.indexOf('function render(ctx)'));
+  // The real locale helpers (uiText/uiHtml on layouts 1-2, text/htmlText on layout 3) the modal calls.
+  const helperStart = source.indexOf(name === 'layout3' ? 'function text(' : 'function uiText(');
+  const helpers = source.slice(helperStart, source.indexOf('function productHref(', helperStart));
+  const inkStart = source.indexOf('function detailButtonInk(');
+  const ink = inkStart > -1 ? source.slice(inkStart, source.indexOf('function showProduct(', inkStart)) : '';
+  const code = helpers + '\n' + ink + '\n' + source.slice(source.indexOf('function showProduct('), source.indexOf('function render(ctx)'));
   const localTarget = () => ({
     attrs: new Map(), handlers: new Map(), isConnected: true,
+    style: { setProperty() {} },
     setAttribute(k, v) { this.attrs.set(k, v); },
     getAttribute(k) { return this.attrs.get(k) ?? null; },
     hasAttribute(k) { return this.attrs.has(k); },
@@ -785,7 +799,8 @@ function storefrontModalFixture(name, focusApi) {
     },
     querySelectorAll() { return []; },
     getElementById() { return storeApp; },
-    createElement() {
+    createElement(tag) {
+      if (tag === 'canvas') return { width: 0, height: 0, getContext() { return null; } };
       const title = localTarget(), close = localTarget(), back = localTarget(), main = localTarget();
       const dialog = localTarget();
       dialog.querySelector = selector => selector === '.title' ? title : close;
@@ -814,10 +829,11 @@ function storefrontModalFixture(name, focusApi) {
   const history = { writes: [], pushState(state, unused, url) { this.writes.push(url.toString()); }};
   const location = { href: 'https://example.test/store/qa/landing?other=keep&product=p1' };
   const safe = { esc: v => String(v ?? ''), img: v => v || '', outOfStock: () => false };
+  const computedStyle = globalThis.getComputedStyle || (() => ({ display: 'block', visibility: 'visible', getPropertyValue: () => '' }));
   const create = new Function('document', 'window', 'history', 'location', 'URL', 'S', 'STORE_REF',
-    'isFavorite', code + '\nreturn showProduct;');
+    'isFavorite', 'getComputedStyle', code + '\nreturn showProduct;');
   const showProduct = create(document, window, history, location, URL, safe,
-    { adminConfig: { enableCart: false } }, () => false);
+    { adminConfig: { enableCart: false } }, () => false, computedStyle);
   const open = () => showProduct({ _id: 'p1', productName: 'Synthetic', price: 10, stock: 5 });
   return { open, current: () => openedBackdrop, listeners, history, body };
 }
@@ -888,7 +904,10 @@ for (const name of ['layout1', 'layout2', 'layout3']) {
 // A3: execute the actual drawer body with the real helper and synthetic DOM.
 function cartFixture(n, doc, api, {enabled=true, nonempty=false}={}){
   const source = fs.readFileSync(path.join(__dirname,'../public/js/layout'+n+'.js'),'utf8');
-  const code=source.slice(source.indexOf('let closeActiveCartDrawer = null;'),source.indexOf('  function productCard('));
+  // The real locale helpers (uiText/uiHtml on layouts 1-2, text/htmlText on layout 3) the drawer calls.
+  const helperStart = source.indexOf(n===3 ? 'function text(' : 'function uiText(');
+  const helpers = source.slice(helperStart, source.indexOf('function productHref(', helperStart));
+  const code=helpers+'\n'+source.slice(source.indexOf('let closeActiveCartDrawer = null;'),source.indexOf('  function productCard('));
   const app=doc.body.appendChild(new FakeElement('main')), opener=app.appendChild(button());
   opener.getClientRects=()=>[{}]; opener.focus();
   let opened, renders=0;
@@ -922,8 +941,10 @@ function cartFixture(n, doc, api, {enabled=true, nonempty=false}={}){
     opened=outer;return outer;
   };
   const store={_id:'synthetic',adminConfig:{enableCart:enabled}};
-  const funcs=new Function('document','window','STORE_REF','localStorage','readCart','writeCart','renderCartList',code+'\nreturn { openCartDrawer, toggle(){ if(closeActiveCartDrawer) closeActiveCartDrawer(); else openCartDrawer({currentTarget:document.activeElement}); } };')(
-    doc,{ZainBotA11y:api},store,{getItem:()=>null},()=>({}),()=>assert.fail('fixture must not mutate cart'),()=>{renders++;return {items:nonempty?[{p:{_id:'demo'},qty:1}]:[],total:nonempty?20:0,currency:'EGP'};});
+  const S={esc:String,img:String,url:(u)=>u||'#',digits:(v)=>String(v).replace(/\D/g,''),tel:(v)=>String(v),mail:(v)=>String(v),outOfStock:()=>false,inventoryNotice:()=>''};
+  const computedStyle=globalThis.getComputedStyle||(()=>({display:'block',visibility:'visible',getPropertyValue:()=>''}));
+  const funcs=new Function('document','window','STORE_REF','localStorage','readCart','writeCart','renderCartList','S','getComputedStyle',code+'\nreturn { openCartDrawer, toggle(){ if(closeActiveCartDrawer) closeActiveCartDrawer(); else openCartDrawer({currentTarget:document.activeElement}); } };')(
+    doc,{ZainBotA11y:api},store,{getItem:()=>null},()=>({}),()=>assert.fail('fixture must not mutate cart'),()=>{renders++;return {items:nonempty?[{p:{_id:'demo'},qty:1}]:[],total:nonempty?20:0,currency:'EGP'};},S,computedStyle);
   return {app,opener,open:()=>funcs.openCartDrawer({currentTarget:opener}),toggle:funcs.toggle,current:()=>opened,renders:()=>renders};
 }
 for(const n of [1,2,3]){

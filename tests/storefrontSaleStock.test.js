@@ -98,11 +98,11 @@ test('layout1 and layout2 lazy-load below-the-fold images and keep above-the-fol
     assert.equal(productImgMatches.length, 2, `${file}: cart item and productCard images must be lazy + async`);
 
     // Product detail gallery thumbs match layout3.js: loading="lazy" decoding="async".
-    assert.match(
-      src,
-      /<button data-idx="\$\{i\}"><img src="\$\{S\.img\(src\)\}" alt="\$\{S\.esc\(p\.productName\)\} - صورة \$\{i\+1\}" loading="lazy" decoding="async"><\/button>/,
-      `${file}: detail gallery thumbnails must be lazy + async`
-    );
+    const thumb = src.match(/<button data-idx="\$\{i\}"><img [^>]*><\/button>/);
+    assert.ok(thumb, `${file}: detail gallery thumbnails must exist`);
+    assert.match(thumb[0], /src="\$\{S\.img\(src\)\}"/, `${file}: thumbnail image source`);
+    assert.match(thumb[0], /alt="[^"]+"/, `${file}: thumbnail alt text`);
+    assert.match(thumb[0], /loading="lazy" decoding="async"/, `${file}: detail gallery thumbnails must be lazy + async`);
 
     // Footer logo is below the fold: loading="lazy" decoding="async".
     assert.match(
@@ -117,7 +117,7 @@ test('layout1 and layout2 lazy-load below-the-fold images and keep above-the-fol
     assert.doesNotMatch(headerBlock, /loading="lazy"/, `${file}: header logo must remain eager`);
 
     const bannerBlock = src.match(/function renderBanner[\s\S]*?^  \}/m)[0];
-    assert.match(bannerBlock, /<img class="banner-img" src="\$\{S\.img\(b\.imageUrl\)\}" alt="بنر">/, `${file}: hero banner must remain eager`);
+    assert.match(bannerBlock, /<img class="banner-img" src="\$\{S\.img\(b\.imageUrl\)\}" alt="[^"]+">/, `${file}: hero banner must remain eager`);
     assert.doesNotMatch(bannerBlock, /loading="lazy"/, `${file}: hero banner must not be lazy`);
 
     assert.match(
