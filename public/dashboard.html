@@ -870,6 +870,10 @@
     #agentForm[data-create-step] .db-modal-footer { flex-wrap: wrap; }
     #agentForm[data-create-step] .agent-create-intro { margin: 0 0 16px; color: var(--text); }
 
+    /* The working-hours field is dir="ltr" so "09:00 - 22:00" keeps its order;
+       on the Arabic page its text still has to sit under its right-hand label. */
+    html[dir="rtl"] #agentBookingWorkingHours { text-align: right; }
+
     /* Responsive adjustments */
     @media (max-width: 991px) {
       .db-sidebar {

@@ -505,6 +505,14 @@ test('the working hours field keeps its left-to-right order on the Arabic page',
   assert.match(hours, /value="09:00 - 22:00"/, 'the stored value is untouched');
   const service = tagOf('agentBookingDefaultService');
   assert.doesNotMatch(service, /dir=/, 'the service field holds Arabic, so it keeps the page direction');
+  // dir=ltr alone left the value sitting on the left of the box, away from its
+  // label; the value must stay under its own (right-hand) label in Arabic.
+  assert.match(HTML, /html\[dir="rtl"\] #agentBookingWorkingHours \{ text-align: right; \}/,
+    'the hours text stays right-aligned on the Arabic page');
+  assert.doesNotMatch(HTML, /#agentBookingDefaultService \{[^}]*text-align/,
+    'the service field keeps the normal alignment');
+  assert.doesNotMatch(HTML, /\n\s*#agentBookingWorkingHours \{ text-align: right; \}/,
+    'the alignment is scoped to the Arabic page, never to English');
 });
 
 // --- each enabled tool gates its own sub-values -----------------------------
