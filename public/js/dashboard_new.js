@@ -5064,19 +5064,48 @@
     const tools = ['agentToolBooking', 'agentToolOrders', 'agentToolWhatsapp', 'agentToolWhatsappReactions', 'agentToolTelegram', 'agentToolSalesRecovery', 'agentToolDailyDigest', 'agentToolSalesUpsell'];
     const onTools = tools.filter(isOn);
     push(t.agent_tools_section_title, onTools.length ? onTools.map(labelOf).join(' · ') : t.agent_review_off);
+    // The values a merchant picked for an enabled tool change what the agent
+    // does, so the review shows them read-only; a disabled tool adds nothing.
+    if (isOn('agentToolBooking')) {
+      push(t.agent_booking_hours_label, text('agentBookingWorkingHours') || '—');
+      push(t.agent_booking_service_label, text('agentBookingDefaultService') || '—');
+    }
+    if (isOn('agentToolSalesRecovery')) {
+      push(t.agent_recovery_delay_label, optionText('agentSalesRecoveryDelay') || '—');
+      push(t.agent_recovery_msg_label, text('agentSalesRecoveryMsg') || '—');
+    }
+    if (isOn('agentToolDailyDigest')) {
+      push(t.agent_digest_channel_label, optionText('agentDailyDigestChannel') || '—');
+      push(t.agent_digest_time_label, text('agentDailyDigestTime') || '—');
+    }
+    if (isOn('agentToolSalesUpsell')) {
+      push(t.agent_sales_tone_label, optionText('agentSalesTone') || '—');
+      push(t.agent_max_discount_label, optionText('agentMaxDiscount') || '—');
+    }
     const skills = Array.from(document.querySelectorAll('input[name="agentSkill"]'));
     const onSkills = skills.filter((el) => el.checked);
     push(t.agent_skills_section_title, onSkills.length ? onSkills.map((el) => (el.parentElement?.textContent || '').trim()).join(' · ') : t.agent_review_off);
 
+    // The summary is rebuilt on every keystroke, so its own state has to
+    // survive the rebuild: an open "show every setting" list stays open, and a
+    // merchant whose focus was inside the summary keeps it there.
+    const previousDetails = typeof box.querySelector === 'function' ? box.querySelector('.agent-review-details') : null;
+    const detailsWasOpen = Boolean(previousDetails && previousDetails.open);
+    const focusWasInside = Boolean(document.activeElement && box.contains && box.contains(document.activeElement));
     const title = document.createElement('h4');
     title.textContent = t.agent_review_summary_title;
     const list = document.createElement('dl');
     list.className = 'agent-review-list';
+    // A value with no Arabic letter is laid out left-to-right, so "09:00 - 22:00"
+    // never renders as "22:00 - 09:00" on the Arabic page.
+    const directionFor = (value) => (/[\u0600-\u06FF]/.test(value) ? null : 'ltr');
     for (const [label, value] of rows) {
       const dt = document.createElement('dt');
       dt.textContent = label;
       const dd = document.createElement('dd');
       dd.textContent = value;
+      const dir = directionFor(value);
+      if (dir) dd.dir = dir;
       list.appendChild(dt);
       list.appendChild(dd);
     }
@@ -5093,13 +5122,17 @@
       dt.textContent = label;
       const dd = document.createElement('dd');
       dd.textContent = value;
+      const dir = directionFor(value);
+      if (dir) dd.dir = dir;
       all.appendChild(dt);
       all.appendChild(dd);
     }
+    details.open = detailsWasOpen;
     details.appendChild(summary);
     details.appendChild(all);
     box.replaceChildren(title, list, details);
     box.hidden = false;
+    if (focusWasInside && typeof summary.focus === 'function') summary.focus();
   }
 
   function setAgentCreateStep(step, moveFocus = false) {
