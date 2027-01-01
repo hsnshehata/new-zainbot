@@ -277,6 +277,72 @@ test('renderIdeaReport returns the active run id and honors explicit selection',
   assert.equal(reselect, 'r1', 'explicit selection wins; prev id threads through');
 });
 
+test('renderIdeaReport treats an explicit empty run source list as authoritative', () => {
+  const doc = makeDocument();
+  const c = makeCouncil(doc);
+  const latestOnly = { title: 'Latest only', url: 'https://latest.example/a' };
+  const idea = {
+    _id: 'idea1',
+    marketResearchPack: { sources: [latestOnly] },
+    runs: [
+      { runId: 'r1', roundNumber: 1, agents: [], sourceReferences: [], finalReport: { verdict: 'BUILD' } },
+      { runId: 'r2', roundNumber: 2, agents: [], sourceReferences: [latestOnly], finalReport: { verdict: 'BUILD' } },
+    ],
+  };
+  c.renderIdeaReport(idea, 'r1', null, null);
+  const html = doc.getElementById('ideaSourcesList').innerHTML;
+  assert.ok(!html.includes('https://latest.example/a'), 'an old round must not borrow the latest run sources');
+  assert.ok(html.includes('idea_no_sources'), 'explicit empty list must paint the no-sources note');
+});
+
+test('renderIdeaReport keeps the idea-level fallback only when the field is absent or there are no runs', () => {
+  const ideaSources = [{ title: 'Idea pack', url: 'https://pack.example/x' }];
+
+  const noRunsDoc = makeDocument();
+  makeCouncil(noRunsDoc).renderIdeaReport({ _id: 'i0', marketResearchPack: { sources: ideaSources }, runs: [] }, null, null, null);
+  assert.ok(
+    noRunsDoc.getElementById('ideaSourcesList').innerHTML.includes('https://pack.example/x'),
+    'no runs at all must still fall back to the idea-level pack'
+  );
+
+  const legacyDoc = makeDocument();
+  makeCouncil(legacyDoc).renderIdeaReport(
+    { _id: 'i1', marketResearchPack: { sources: ideaSources }, runs: [{ runId: 'r1', agents: [], finalReport: {} }] },
+    'r1',
+    null,
+    null
+  );
+  assert.ok(
+    legacyDoc.getElementById('ideaSourcesList').innerHTML.includes('https://pack.example/x'),
+    'a run predating the field must still fall back'
+  );
+});
+
+test('renderIdeaReport still renders a populated run source list unchanged', () => {
+  const doc = makeDocument();
+  const c = makeCouncil(doc);
+  const idea = {
+    _id: 'idea1',
+    marketResearchPack: { sources: [{ title: 'Latest only', url: 'https://latest.example/a' }] },
+    runs: [
+      {
+        runId: 'r1',
+        roundNumber: 1,
+        agents: [],
+        sourceReferences: [{ title: 'Round one', url: 'https://one.example/1', credibilityScore: 'HIGH' }],
+        finalReport: { verdict: 'BUILD' },
+      },
+      { runId: 'r2', roundNumber: 2, agents: [], sourceReferences: [{ title: 'Latest only', url: 'https://latest.example/a' }], finalReport: { verdict: 'BUILD' } },
+    ],
+  };
+  c.renderIdeaReport(idea, 'r1', null, null);
+  const html = doc.getElementById('ideaSourcesList').innerHTML;
+  assert.ok(html.includes('https://one.example/1'), 'the selected run own sources must render');
+  assert.ok(html.includes('Round one') && html.includes('HIGH'), 'title and credibility badge must render');
+  assert.ok(!html.includes('https://latest.example/a'), 'the latest run sources must not leak in');
+  assert.ok(!html.includes('idea_no_sources'), 'a populated list must not paint the empty note');
+});
+
 test('renderTruthBoard routes updates through the injected updater, never a global', () => {
   const doc = makeDocument();
   const calls = [];
