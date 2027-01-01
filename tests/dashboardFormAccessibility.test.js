@@ -261,7 +261,7 @@ test('E05h: agentForm labels match their field ids (lifecycle intact)', () => {
   // E03a lifecycle + tier enforcement untouched by the label change.
   const script = fs.readFileSync(path.join(workspace, 'public', 'js', 'dashboard_new.js'), 'utf8');
   assert.match(script, /ZainBotA11y\.openDialog\(agentModal,/);
-  assert.match(script, /enforceToolAndSkillTierLimits\(\);\s+openAgentDialog\(\);/);
+  assert.match(script, /enforceToolAndSkillTierLimits\(\);\s+setAgentCreateStep\(bot \? 'edit' : 'basics'\);\s+openAgentDialog\(\);/);
 });
 
 test('E05h: agent toggles/skills wrap natively; no help invented', () => {

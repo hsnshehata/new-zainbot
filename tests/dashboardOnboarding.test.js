@@ -56,7 +56,8 @@ test('overview guide is wired to real routes and translated in both languages', 
   assert.match(js, /api\/messages\/conversations\?botId=\$\{encodeURIComponent\(botId\)\}&channel=web&hasTwoSided=true&limit=1/);
   assert.match(js, /switchTab\('page-agents'(, \{ focusHeading: true \})?\)/);
   assert.match(js, /switchTab\('page-training'(, \{ focusHeading: true \})?\)/);
-  assert.match(js, /chatPageLink\(currentBot\._id/);
+  assert.match(js, /const marker = \{ botId: String\(currentBot\._id\), opened: false/);
+  assert.match(js, /chatPageLink\(marker\.botId/);
 });
 
 test('the channel step is wired to the connections page and recorded, and is translated in both languages', () => {
