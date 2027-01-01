@@ -426,6 +426,8 @@
     renderWebhookLogs();
     renderAdminKeys();
     renderAccountMenu();
+    // The two overview values the loader painted once, now in the new language.
+    renderOverviewLocalizedStrings();
     paintSelectedPlan();
     if (currentUser) refreshSubscriptionMeta();
     if (channelStatusSnapshot && String(channelStatusSnapshot.botId) === String(currentBot?._id)) renderChannelStatuses(channelStatusSnapshot.states);
@@ -1103,12 +1105,40 @@
     setOverviewStatsLoading(false);
   }
 
+  // The overview's two word-bearing values (#overviewAutoReply and
+  // #billingQuotaText) are written once by loadOverviewData(). Neither carries
+  // data-i18n, so the language pass never touches them and a switch leaves them
+  // in the language they were painted in. They are re-rendered here from the
+  // last value the load actually displayed: same numbers, new language, no
+  // request. A placeholder (nothing loaded yet, a failed load, no bot) has no
+  // snapshot and is never overwritten.
+  let overviewLocalizedSnapshot = null;
+  function renderOverviewLocalizedStrings() {
+    const snapshot = overviewLocalizedSnapshot;
+    if (!snapshot) return;
+    if (String(currentBot?._id) !== snapshot.botId) return;
+    const text = translations[currentLanguage] || translations.en;
+    const autoReplyEl = document.getElementById('overviewAutoReply');
+    if (autoReplyEl) {
+      autoReplyEl.textContent = text[snapshot.autoReplyEnabled === false ? 'status_disabled' : 'status_enabled'];
+    }
+    const quotaEl = document.getElementById('billingQuotaText');
+    if (quotaEl) {
+      quotaEl.textContent = snapshot.quotaUnlimited
+        ? `${snapshot.quotaUsed} / ${text.quota_unlimited}`
+        : `${snapshot.quotaUsed} / ${snapshot.quotaMax}`;
+    }
+  }
+
   let overviewRun = 0;
   async function loadOverviewData() {
     loadOnboarding();
     if (!currentBot) return;
     const run = ++overviewRun;
     const botId = String(currentBot._id);
+    // A snapshot from another bot describes values that bot owned; drop it
+    // instead of repainting it in a new language for the bot now selected.
+    if (overviewLocalizedSnapshot && overviewLocalizedSnapshot.botId !== botId) overviewLocalizedSnapshot = null;
     setOverviewStatsLoading(true, String(channelStatusSnapshot?.botId) !== botId);
 
     try {
@@ -1137,6 +1167,15 @@
       const pct = Math.min(100, Math.round((used / quotaMax) * 100));
 
       document.getElementById('billingQuotaText').textContent = currentUser.subscriptionTier === 'unlimited' ? `${used} / ${(translations[currentLanguage] || translations.en).quota_unlimited}` : `${used} / ${quotaMax}`;
+      // What was just displayed, so a language switch re-renders these two from
+      // the same state instead of calling the loader again.
+      overviewLocalizedSnapshot = {
+        botId,
+        autoReplyEnabled: currentBot.autoReplyEnabled,
+        quotaUnlimited: currentUser.subscriptionTier === 'unlimited',
+        quotaUsed: used,
+        quotaMax,
+      };
       document.getElementById('billingQuotaFill').style.width = pct + '%';
       renderAccountMenu();
 
