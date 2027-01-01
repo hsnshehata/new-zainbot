@@ -40,3 +40,4 @@ yarn-error.log*
 .npmrc
 
 public/qa-assets/
+node_modules
