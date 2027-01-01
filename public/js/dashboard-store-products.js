@@ -110,6 +110,9 @@
     }
 
     function moreHtml() {
+      // Paging controls are hidden while a form is open: rendering the list to
+      // show progress would replace the form and lose what was typed.
+      if (state.editing) return '';
       var loaded = state.products.length;
       if (!state.total || loaded >= state.total) return '';
       var note = '<div role="status" style="margin-top:10px;font-size:13px;opacity:.8;">' + esc(T.shown) + ' ' + esc(loaded) + ' ' + esc(T.of) + ' ' + esc(state.total) + '</div>';
@@ -178,7 +181,7 @@
 
     // Appends the next page. A failed page keeps everything already loaded.
     function loadMore() {
-      if (state.more === 'loading' || state.status !== 'ready' || !state.cursor) return Promise.resolve();
+      if (state.editing || state.more === 'loading' || state.status !== 'ready' || !state.cursor) return Promise.resolve();
       var gen = state.gen;
       state.more = 'loading'; render();
       return request(pageUrl(state.cursor), {}, { operation: 'read' }).then(function (r) {
