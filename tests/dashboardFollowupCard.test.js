@@ -83,6 +83,11 @@ test('the four new strings exist in Arabic and English and nothing else changed'
   assert.match(TR, /followup_inbox_label: 'المحادثات'/);
   assert.match(TR, /followup_orders_label: 'Orders & bookings'/);
   assert.match(TR, /followup_orders_label: 'الطلبات والحجوزات'/);
+  // The Arabic copy is natural Egyptian Arabic, not a word-for-word translation.
+  assert.match(TR, /followup_desc: 'طريقتين سريعتين توصل بيهم لشغل المساحة دي\.'/);
+  assert.match(TR, /followup_inbox_desc: 'كل محادثة عميل، واللي مستني رد\.'/);
+  assert.match(TR, /followup_orders_desc: 'اللي العملاء طلبوه أو حجزوه من الشات\.'/);
+  assert.equal(TR.includes('طريقين سريعين للشغل اللي مساحة الشغل دي بتنتجه'), false, 'the literal translation is gone');
   // the card's own copy is translated, not hardcoded English only
   assert.match(CARD, /data-i18n="followup_title"/);
   assert.match(CARD, /data-i18n="followup_desc"/);
