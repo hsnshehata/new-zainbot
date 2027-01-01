@@ -240,3 +240,26 @@ test('the markup ships three open groups and a summary slot inside the advanced 
   assert.match(advanced, /<div id="agentReviewSummary" class="agent-review-summary" hidden><\/div>/);
   assert.equal((HTML.match(/<details/g) || []).length, (HTML.match(/<\/details>/g) || []).length, 'details tags balance in the whole file');
 });
+
+test('editing a field on the review step refreshes the summary immediately', () => {
+  const h = harness();
+  try {
+    const box = h.nodes.agentReviewSummary;
+    const rows = () => (box.children[1] ? box.children[1].children : []).map((node) => node.textContent);
+    h.form.dataset.createStep = 'review';
+    h.nodes.agentName.value = 'الاسم الأول';
+    globalThis.renderAgentReviewSummary();
+    assert.equal(box.hidden, false, 'the summary is visible on the review step');
+    assert.ok(rows().includes('الاسم الأول'), 'the first name is in the summary');
+    // the merchant edits without leaving the step: the listener alone must refresh it
+    h.nodes.agentName.value = 'الاسم الثاني';
+    h.form.fire('input', { target: h.nodes.agentName });
+    assert.ok(rows().includes('الاسم الثاني'), 'the summary shows the new value');
+    assert.ok(!rows().includes('الاسم الأول'), 'the old value is gone');
+    // outside the review step the same event must not paint a summary
+    h.form.dataset.createStep = 'basics';
+    h.form.fire('input', { target: h.nodes.agentName });
+    assert.equal(box.hidden, true, 'basics stays free of the summary');
+    assert.deepEqual(box.children, []);
+  } finally { h.done(); }
+});

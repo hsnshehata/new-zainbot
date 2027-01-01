@@ -5290,6 +5290,9 @@
   // Registered after advanceAgentCreate so the summary is rebuilt once the
   // form has actually entered the review step.
   document.getElementById('agentCreateNext')?.addEventListener('click', renderAgentReviewSummary);
+  // Editing a field while the review step is open must update the summary at
+  // once; renderAgentReviewSummary() does nothing outside the review step.
+  document.getElementById('agentForm')?.addEventListener('input', renderAgentReviewSummary);
   // One listener for the whole form: a field that fails validation inside a
   // collapsed group opens that group and takes focus, so no error is hidden.
   document.getElementById('agentForm')?.addEventListener('invalid', (event) => {
