@@ -2957,6 +2957,7 @@
   // Returns true (loaded), false (failed), or 'stale' (superseded: a newer
   // run owns the UI, so callers must not report it as a failure).
   let ordersRun = 0;
+  let bookingsRun = 0;
   let ordersBotId = null;
   function ordersListErrorRow(tbody, message, retryFnName, t) {
     tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--red); padding:24px;">${message} <button class="btn btn-sm btn-secondary" type="button" onclick="window.${retryFnName}()">${t.feedback_retry}</button></td></tr>`;
@@ -2994,7 +2995,7 @@
     const bookingsTableBody = document.getElementById('bookingsTableBody');
     try {
       const bookingRes = await dashboardRequest(`/api/bookings?botId=${botId}`);
-      if (run !== ordersRun || String(currentBot?._id) !== botId) return 'stale';
+      if (run !== bookingsRun || String(currentBot?._id) !== botId) return 'stale';
       if (!(bookingRes && bookingRes.success)) throw new Error('Bookings unavailable');
       bookingsList = bookingRes.data || [];
       bookingsListFailed = false;
@@ -3004,7 +3005,7 @@
       return true;
     } catch (e) {
       console.error('loadBookingsList_error', e);
-      if (run !== ordersRun || String(currentBot?._id) !== botId) return 'stale';
+      if (run !== bookingsRun || String(currentBot?._id) !== botId) return 'stale';
       if (bookingsTableBody) {
         if (bookingsList.length > 0) {
           bookingsListFailed = false;
@@ -3025,7 +3026,7 @@
   };
   window.retryBookingsList = function() {
     if (!currentBot) return Promise.resolve(false);
-    const run = ++ordersRun;
+    const run = ++bookingsRun;
     const botId = String(currentBot._id);
     return loadBookingsList(run, botId);
   };
@@ -3044,7 +3045,10 @@
       return { orders: false, bookings: false };
     }
     const botId = String(currentBot._id);
-    const run = ++ordersRun;
+    // One token per list: a retry of one list never supersedes the other's
+    // in-flight reply.
+    const ordersToken = ++ordersRun;
+    const bookingsToken = ++bookingsRun;
     if (ordersBotId !== botId) {
       ordersBotId = botId;
       ordersList = [];
@@ -3058,8 +3062,8 @@
       renderBookings();
     }
     const [ordersRes, bookingsRes] = await Promise.all([
-      loadOrdersList(run, botId),
-      loadBookingsList(run, botId)
+      loadOrdersList(ordersToken, botId),
+      loadBookingsList(bookingsToken, botId)
     ]);
     updateOrdersAndBookingsKPIs();
     return {

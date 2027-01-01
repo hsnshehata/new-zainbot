@@ -41,19 +41,21 @@ test('orders and bookings load, fail, and retry independently', () => {
   assert.match(script, /window\.retryOrdersList = function/, 'orders retry exposed');
   assert.match(script, /window\.retryBookingsList = function/, 'bookings retry exposed');
   const wrapper = sliceBetween('async function loadOrdersData', 'function updateOrdersAndBookingsKPIs');
-  assert.match(wrapper, /loadOrdersList\(run, botId\)/, 'wrapper drives the orders loader');
-  assert.match(wrapper, /loadBookingsList\(run, botId\)/, 'wrapper drives the bookings loader');
+  assert.match(wrapper, /loadOrdersList\(ordersToken, botId\)/, 'wrapper drives the orders loader with the orders token');
+  assert.match(wrapper, /loadBookingsList\(bookingsToken, botId\)/, 'wrapper drives the bookings loader with the bookings token');
 });
 
 // ---------- (b) generation + stale guards ----------
 
 test('bot switches drop stale replies and never keep previous-bot data', () => {
-  for (const [name, start, end] of [
-    ['loadOrdersList', 'async function loadOrdersList', 'async function loadBookingsList'],
-    ['loadBookingsList', 'async function loadBookingsList', 'window.retryOrdersList'],
+  // #52: each list carries its own generation, so retrying one never drops the
+  // other's in-flight reply.
+  for (const [name, start, end, token] of [
+    ['loadOrdersList', 'async function loadOrdersList', 'async function loadBookingsList', 'ordersRun'],
+    ['loadBookingsList', 'async function loadBookingsList', 'window.retryOrdersList', 'bookingsRun'],
   ]) {
     const body = sliceBetween(start, end);
-    assert.match(body, /run !== ordersRun/, `${name} checks the generation`);
+    assert.match(body, new RegExp(`run !== ${token}`), `${name} checks its own generation`);
     assert.match(body, /String\(currentBot\?._id\) !== botId/, `${name} checks the bot id`);
     assert.match(body, /return 'stale'/, `${name} reports superseded distinctly from failed`);
   }
