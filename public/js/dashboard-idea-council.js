@@ -402,8 +402,13 @@
 
     const sourcesList = document.getElementById('ideaSourcesList');
     if (sourcesList) {
-      const sources = Array.isArray(currentRun?.sourceReferences) && currentRun.sourceReferences.length > 0
-        ? currentRun.sourceReferences
+      // An explicit array is authoritative for the selected run, empty included:
+      // the controller always sends sourceReferences, so [] means "this round
+      // found no sources". Only a missing field (or no runs at all) falls back
+      // to the idea-level pack, which is the latest run's list.
+      const runSources = currentRun ? currentRun.sourceReferences : undefined;
+      const sources = Array.isArray(runSources)
+        ? runSources
         : (Array.isArray(idea.marketResearchPack?.sources) ? idea.marketResearchPack.sources : (r.sources || []));
       if (sources.length === 0) {
         sourcesList.innerHTML = `<span style="font-size:12px; color:var(--text-muted);">${t('idea_no_sources')}</span>`;
