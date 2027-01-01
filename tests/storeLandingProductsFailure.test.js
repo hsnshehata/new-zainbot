@@ -50,7 +50,7 @@ async function waitFor(fn, waitMs = 2000){
 }
 
 // productsStatus: a number, or (callNumber) => number.
-function start({ productsStatus = 200, lang = 'ar' } = {}){
+function start({ productsStatus = 200, storeStatus = 200, lang = 'ar' } = {}){
   const rendered = { called: 0 };
   const body = makeNode('body');
   const head = makeNode('head');
@@ -58,6 +58,7 @@ function start({ productsStatus = 200, lang = 'ar' } = {}){
   const loader = makeNode('div');
   const app = {};
   let productsCalls = 0;
+  let storeCalls = 0;
 
   const g = globalThis;
   const saved = {
@@ -82,6 +83,9 @@ function start({ productsStatus = 200, lang = 'ar' } = {}){
   g.fetch = async (url) => {
     const target = String(url);
     if (target.includes('/api/stores/store/')) {
+      storeCalls += 1;
+      const status = typeof storeStatus === 'function' ? storeStatus(storeCalls) : storeStatus;
+      if (status !== 200) return { ok: false, status, json: async () => ({}) };
       return { ok: true, json: async () => ({ _id: 's1', storeName: 'Demo', adminConfig: { landingLayout: 'layout1' } }) };
     }
     if (target.includes('/categories')) return { ok: true, json: async () => [] };
@@ -169,5 +173,23 @@ test('a successful empty page still reaches the template', async () => {
     await run.waitFor(() => run.rendered.called > 0);
     assert.equal(run.rendered.called, 1, 'an empty catalog that loaded fine is the template\'s business');
     assert.equal(run.errorNode(), null, 'no temporary error state on a successful request');
+  } finally { run.done(); }
+});
+
+test('a full bootstrap failure lands on the same temporary state and recovers', async () => {
+  // The store request itself fails, so the throw lands in bootstrap's catch
+  // rather than in the products guard. The visitor still gets the translated
+  // temporary state and a working retry instead of a dead red box.
+  const run = start({ storeStatus: (n) => (n === 1 ? 500 : 200), lang: 'ar' });
+  try {
+    await run.waitFor(() => Boolean(run.errorNode()));
+    assert.equal(run.rendered.called, 0, 'a failed bootstrap must not render a template');
+    assert.match(run.errorText(), /تعذر تحميل المتجر/, 'the catch path uses the translated state');
+    assert.match(run.errorText(), /حاول تاني/, 'the catch path offers the retry button');
+    assert.equal(run.loader.removed, true, 'the loading placeholder must not stay behind');
+    run.retry();
+    await run.waitFor(() => run.rendered.called > 0);
+    assert.equal(run.rendered.called, 1, 'retry re-runs bootstrap and renders once the store loads');
+    assert.equal(run.errorNode(), null, 'the temporary state is gone after a successful retry');
   } finally { run.done(); }
 });
