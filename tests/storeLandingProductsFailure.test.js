@@ -50,7 +50,7 @@ async function waitFor(fn, waitMs = 2000){
 }
 
 // productsStatus: a number, or (callNumber) => number.
-function start({ productsStatus = 200, storeStatus = 200, primaryColor = null, lang = 'ar' } = {}){
+function start({ productsStatus = 200, storeStatus = 200, primaryColor = null, categoriesMode = 'ok', bestsellersMode = 'ok', lang = 'ar' } = {}){
   const rendered = { called: 0 };
   const body = makeNode('body');
   const head = makeNode('head');
@@ -97,8 +97,12 @@ function start({ productsStatus = 200, storeStatus = 200, primaryColor = null, l
       if (primaryColor) store.primaryColor = primaryColor;
       return { ok: true, json: async () => store };
     }
-    if (target.includes('/categories')) return { ok: true, json: async () => [] };
-    if (target.includes('/bestsellers')) return { ok: true, json: async () => [] };
+    if (target.includes('/categories') || target.includes('/bestsellers')) {
+      const mode = target.includes('/categories') ? categoriesMode : bestsellersMode;
+      if (mode === 'reject') throw new TypeError('Failed to fetch');
+      if (mode === 'invalidjson') return { ok: true, json: async () => { throw new SyntaxError('Unexpected token < in JSON'); } };
+      return { ok: true, json: async () => [] };
+    }
     if (target.includes('/products')) {
       productsCalls += 1;
       const status = typeof productsStatus === 'function' ? productsStatus(productsCalls) : productsStatus;
@@ -261,3 +265,44 @@ test('the temporary error state ships a visible focus ring for the retry button'
     assert.match(rule, /#store-temporary-error-retry:focus-visible\{outline:3px solid #1f2937;outline-offset:2px\}/);
   } finally { run.done(); }
 });
+
+// The categories and bestsellers requests are optional decoration: a dead
+// network or a bad payload there must not take the whole storefront down.
+for (const lang of ['ar', 'en']){
+  const cases = [
+    ['categories network rejection', { categoriesMode: 'reject' }],
+    ['bestsellers network rejection', { bestsellersMode: 'reject' }],
+    ['both optional requests rejected', { categoriesMode: 'reject', bestsellersMode: 'reject' }],
+    ['both optional payloads invalid JSON', { categoriesMode: 'invalidjson', bestsellersMode: 'invalidjson' }],
+  ];
+  for (const [label, options] of cases){
+    test(`optional bundle parts: ${label} still renders the store (${lang})`, async () => {
+      const run = start(Object.assign({ lang }, options));
+      try {
+        await run.waitFor(() => run.rendered.called > 0 || Boolean(run.errorNode()));
+        assert.equal(run.rendered.called, 1, 'the storefront must render without the optional parts');
+        assert.equal(run.errorNode(), null, 'no temporary error state for an optional part');
+      } finally { run.done(); }
+    });
+  }
+}
+
+for (const lang of ['ar', 'en']){
+  test(`optional bundle parts: the products request stays fatal (${lang})`, async () => {
+    const run = start({ productsStatus: 500, lang });
+    try {
+      await run.waitFor(() => Boolean(run.errorNode()) || run.rendered.called > 0);
+      assert.equal(run.rendered.called, 0, 'a failed products request still stops the template');
+      assert.ok(run.errorNode(), 'the temporary error state is still shown for products');
+    } finally { run.done(); }
+  });
+
+  test(`optional bundle parts: a healthy store still renders (${lang})`, async () => {
+    const run = start({ lang });
+    try {
+      await run.waitFor(() => run.rendered.called > 0);
+      assert.equal(run.rendered.called, 1);
+      assert.equal(run.errorNode(), null);
+    } finally { run.done(); }
+  });
+}

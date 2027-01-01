@@ -62,17 +62,21 @@
     const store = await storeRes.json();
 
     const limit = preloadAll ? 5000 : 5000; // حمّل كل المنتجات للواجهة (بحث/أقسام/مميزة)
-    const [categoriesRes, productsRes, bestsellersRes] = await Promise.all([
-      fetch(`/api/categories/${store._id}/categories`),
+    // الأقسام والأكثر مبيعًا اختياريين: رفض شبكة أو رد غير صالح فيهم بيتدهور
+    // لقائمة فاضية بدل ما يوقّع المتجر كله. المنتجات وحدها قاتلة.
+    const optional = (url) => fetch(url).then(
+      (res) => (res && res.ok ? res.json().catch(() => []) : []),
+      () => []
+    );
+    const [categories, productsRes, bestsellers] = await Promise.all([
+      optional(`/api/categories/${store._id}/categories`),
       fetch(`/api/products/${store._id}/products?limit=${limit}&sort=date-desc`),
-      fetch(`/api/products/${store._id}/products/bestsellers?limit=4`)
+      optional(`/api/products/${store._id}/products/bestsellers?limit=4`)
     ]);
 
-    const categories = categoriesRes.ok ? await categoriesRes.json() : [];
     // فشل طلب المنتجات مش «صفر منتجات»: بنرجّع الحقيقة عشان الـbootstrap
     // يرسم حالة خطأ مؤقتة بدل ما القالب يفسّرها «مفيش منتجات مطابقة».
     const productsPayload = productsRes.ok ? await productsRes.json() : null;
-    const bestsellers = bestsellersRes.ok ? await bestsellersRes.json() : [];
 
     return {
       store,
