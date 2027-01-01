@@ -16,7 +16,9 @@
       name_short: 'Product name must be at least 3 characters.', price_bad: 'Enter a valid price.', stock_bad: 'Enter a valid stock quantity (0 or more).',
       offer_bad: 'The price after discount must be lower than the price before discount.', error_generic: 'Something went wrong. Try again.',
       stock_label: 'Stock', no_image: 'No image', offer_tag: 'Offer', keep_image: 'Leave empty to keep the current image.',
-      low_stock: 'Low stock', out_stock: 'Out of stock', pct: 'Discount % (fills the price after discount)', starts: 'Offer starts (optional)', ends: 'Offer ends (optional)', date_bad: 'The offer end date must be after the start date.', offer_hint: 'The old price shows crossed out with a % badge on your store.', low_note: 'products low or out of stock', cat: 'Category (optional, type a new one or pick an existing one)', cats: 'Categories', cat_del: 'Delete category', cat_del_confirm: 'Delete this category? Its products stay in the store without a category.', cat_fail: 'Could not save the category.', cat_ren: 'Rename category', cat_ren_prompt: 'New category name'
+      low_stock: 'Low stock', out_stock: 'Out of stock', pct: 'Discount % (fills the price after discount)', starts: 'Offer starts (optional)', ends: 'Offer ends (optional)', date_bad: 'The offer end date must be after the start date.', offer_hint: 'The old price shows crossed out with a % badge on your store.', low_note: 'products low or out of stock', cat: 'Category (optional, type a new one or pick an existing one)', cats: 'Categories', cat_del: 'Delete category', cat_del_confirm: 'Delete this category? Its products stay in the store without a category.', cat_fail: 'Could not save the category.', cat_ren: 'Rename category', cat_ren_prompt: 'New category name',
+      more: 'Load more', loading_more: 'Loading more products...', more_failed: 'Could not load more products.', more_retry: 'Try again',
+      shown: 'Showing', of: 'of', loaded_scope: '(loaded items only)'
     },
     ar: {
       title: 'المنتجات', count: 'منتج', add: 'إضافة منتج', empty: 'لسه مفيش منتجات. أضف أول منتج عشان العملاء يقدروا يطلبوا.',
@@ -28,7 +30,9 @@
       name_short: 'اسم المنتج لازم يكون 3 حروف على الأقل.', price_bad: 'اكتب سعر صحيح.', stock_bad: 'اكتب كمية صحيحة (صفر أو أكتر).',
       offer_bad: 'السعر بعد الخصم لازم يكون أقل من السعر قبل الخصم.', error_generic: 'حصل خطأ. حاول تاني.',
       stock_label: 'المخزون', no_image: 'بدون صورة', offer_tag: 'عرض', keep_image: 'سيبه فاضي عشان تحتفظ بالصورة الحالية.',
-      low_stock: 'مخزون قليل', out_stock: 'نفد المخزون', pct: 'نسبة الخصم % (بتحسب السعر بعد الخصم)', starts: 'بداية العرض (اختياري)', ends: 'نهاية العرض (اختياري)', date_bad: 'تاريخ نهاية العرض لازم يكون بعد تاريخ البداية.', offer_hint: 'السعر القديم بيظهر مشطوب مع نسبة الخصم في متجرك.', low_note: 'منتج مخزونه قليل أو خلص', cat: 'القسم (اختياري، اكتب قسم جديد أو اختار من الموجودين)', cats: 'الأقسام', cat_del: 'حذف القسم', cat_del_confirm: 'حذف القسم ده؟ المنتجات هتفضل في المتجر بدون قسم.', cat_fail: 'تعذر حفظ القسم.', cat_ren: 'تعديل اسم القسم', cat_ren_prompt: 'الاسم الجديد للقسم'
+      low_stock: 'مخزون قليل', out_stock: 'نفد المخزون', pct: 'نسبة الخصم % (بتحسب السعر بعد الخصم)', starts: 'بداية العرض (اختياري)', ends: 'نهاية العرض (اختياري)', date_bad: 'تاريخ نهاية العرض لازم يكون بعد تاريخ البداية.', offer_hint: 'السعر القديم بيظهر مشطوب مع نسبة الخصم في متجرك.', low_note: 'منتج مخزونه قليل أو خلص', cat: 'القسم (اختياري، اكتب قسم جديد أو اختار من الموجودين)', cats: 'الأقسام', cat_del: 'حذف القسم', cat_del_confirm: 'حذف القسم ده؟ المنتجات هتفضل في المتجر بدون قسم.', cat_fail: 'تعذر حفظ القسم.', cat_ren: 'تعديل اسم القسم', cat_ren_prompt: 'الاسم الجديد للقسم',
+      more: 'حمّل المزيد', loading_more: 'جارٍ تحميل المزيد...', more_failed: 'تعذر تحميل المزيد من المنتجات.', more_retry: 'حاول تاني',
+      shown: 'معروض', of: 'من', loaded_scope: '(المحمّل فقط)'
     }
   };
 
@@ -49,7 +53,7 @@
     var lang = opts.lang === 'en' ? 'en' : 'ar';
     var T = TEXT[lang];
     var base = '/api/products/' + encodeURIComponent(store._id) + '/products';
-    var state = { cats: [], products: [], total: 0, status: 'loading', editing: null, msg: null };
+    var state = { cats: [], products: [], total: 0, cursor: '', gen: 0, more: 'idle', status: 'loading', editing: null, msg: null };
 
     function errText(err) {
       var m = err && (err.message || (err.data && err.data.message) || (err.payload && err.payload.message));
@@ -92,7 +96,7 @@
       var chips = state.cats.length ? '<div style="margin-bottom:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;"><span style="opacity:.8;font-size:13px;">' + esc(T.cats) + ':</span>' + state.cats.map(function (c) {
         return '<span style="background:rgba(255,255,255,.08);border-radius:999px;padding:2px 10px;font-size:13px;">' + esc(c.name) + ' <button type="button" aria-label="' + esc(T.cat_ren) + '" title="' + esc(T.cat_ren) + '" data-cat-ren="' + esc(c._id) + '" style="background:none;border:none;color:inherit;cursor:pointer;">&#9998;</button><button type="button" aria-label="' + esc(T.cat_del) + '" title="' + esc(T.cat_del) + '" data-cat-del="' + esc(c._id) + '" style="background:none;border:none;color:inherit;cursor:pointer;">&times;</button></span>';
       }).join('') + '</div>' : '';
-      return chips + (lc ? '<div role="status" style="margin-bottom:10px;padding:8px 12px;border-radius:8px;background:rgba(245,158,11,.15);color:#f59e0b;">⚠ ' + esc(lc) + ' ' + esc(T.low_note) + '</div>' : '') + '<div style="display:grid;gap:10px;">' + state.products.map(function (p) {
+      return chips + (lc ? '<div role="status" style="margin-bottom:10px;padding:8px 12px;border-radius:8px;background:rgba(245,158,11,.15);color:#f59e0b;">⚠ ' + esc(lc) + ' ' + esc(T.low_note) + ' ' + esc(T.loaded_scope) + '</div>' : '') + '<div style="display:grid;gap:10px;">' + state.products.map(function (p) {
         var img = safeImg(p.imageUrl || (p.images && p.images[0]));
         var price = p.hasOffer && p.discountedPrice ? p.discountedPrice : p.price;
         return '<div class="glass-card" style="padding:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;">' +
@@ -102,7 +106,18 @@
           esc(price) + ' ' + esc(p.currency) + (catName(catId(p)) ? ' · ' + esc(catName(catId(p))) : '') + (p.hasOffer ? ' · ' + esc(T.offer_tag) : '') + ' · ' + esc(T.stock_label) + ': ' + esc(p.stock) + stockBadge(p) + '</div></div>' +
           '<button type="button" class="btn btn-secondary btn-sm" data-p-edit="' + esc(p._id) + '">' + esc(T.edit) + '</button>' +
           '<button type="button" class="btn btn-secondary btn-sm" data-p-del="' + esc(p._id) + '">' + esc(T.del) + '</button></div>';
-      }).join('') + '</div>';
+      }).join('') + '</div>' + moreHtml();
+    }
+
+    function moreHtml() {
+      var loaded = state.products.length;
+      if (!state.total || loaded >= state.total) return '';
+      var note = '<div role="status" style="margin-top:10px;font-size:13px;opacity:.8;">' + esc(T.shown) + ' ' + esc(loaded) + ' ' + esc(T.of) + ' ' + esc(state.total) + '</div>';
+      if (state.more === 'loading') return note + '<p style="margin-top:8px;">' + esc(T.loading_more) + '</p>';
+      if (state.more === 'error') {
+        return note + '<p style="margin-top:8px;">' + esc(T.more_failed) + ' <button type="button" class="btn btn-secondary btn-sm" data-p-more-retry>' + esc(T.more_retry) + '</button></p>';
+      }
+      return note + '<div style="margin-top:8px;"><button type="button" class="btn btn-secondary btn-sm" data-p-more>' + esc(T.more) + '</button></div>';
     }
 
     function formHtml() {
@@ -144,11 +159,44 @@
       bind();
     }
 
+    // Keyset paging: the cursor is the last loaded row, so a product added or
+    // deleted while the merchant pages cannot repeat or skip a row.
+    function cursorOf(p) {
+      if (!p || !p._id || !p.createdAt) return '';
+      return encodeURIComponent(String(p.createdAt)) + '_' + encodeURIComponent(p._id);
+    }
+
+    function pageUrl(cursor) { return base + '?limit=100&sort=date-desc&after=' + (cursor || ''); }
+
     function load() {
-      state.status = 'loading'; render();
-      return loadCats().then(function () { return request(base + '?limit=100', {}, { operation: 'read' }); }).then(function (r) {
-        state.products = (r && r.products) || []; state.total = (r && r.total) || state.products.length; state.status = 'ready'; render();
+      state.status = 'loading'; state.cursor = ''; state.more = 'idle'; state.gen += 1; render();
+      return loadCats().then(function () { return request(pageUrl(''), {}, { operation: 'read' }); }).then(function (r) {
+        state.products = (r && r.products) || []; state.total = (r && r.total) || state.products.length;
+        state.cursor = cursorOf(state.products[state.products.length - 1]); state.status = 'ready'; render();
       }).catch(function () { state.status = 'error'; render(); });
+    }
+
+    // Appends the next page. A failed page keeps everything already loaded.
+    function loadMore() {
+      if (state.more === 'loading' || state.status !== 'ready' || !state.cursor) return Promise.resolve();
+      var gen = state.gen;
+      state.more = 'loading'; render();
+      return request(pageUrl(state.cursor), {}, { operation: 'read' }).then(function (r) {
+        if (gen !== state.gen) return; // a reload happened; this page is stale
+        var seen = {}; state.products.forEach(function (p) { seen[p._id] = true; });
+        var added = 0;
+        ((r && r.products) || []).forEach(function (p) { if (!seen[p._id]) { seen[p._id] = true; state.products.push(p); added += 1; } });
+        if (r && typeof r.total === 'number') state.total = r.total;
+        var last = state.products[state.products.length - 1];
+        state.cursor = added ? cursorOf(last) : '';
+        state.more = 'idle';
+        // Never repaint over an open form: it would erase what the merchant typed.
+        if (!state.editing) render();
+      }).catch(function () {
+        if (gen !== state.gen) return;
+        state.more = 'error';
+        if (!state.editing) render();
+      });
     }
 
     function flash(ok, text) { state.msg = { ok: ok, text: text }; }
@@ -157,6 +205,8 @@
       var q = function (s) { return root.querySelector(s); };
       var add = q('[data-p-add]'); if (add) add.addEventListener('click', function () { state.editing = 'new'; state.msg = null; render(); });
       var retry = q('[data-p-retry]'); if (retry) retry.addEventListener('click', load);
+      var more = q('[data-p-more]'); if (more) more.addEventListener('click', loadMore);
+      var moreRetry = q('[data-p-more-retry]'); if (moreRetry) moreRetry.addEventListener('click', loadMore);
       var cancel = q('[data-p-cancel]'); if (cancel) cancel.addEventListener('click', function () { state.editing = null; render(); });
       [].forEach.call(root.querySelectorAll('[data-p-edit]'), function (b) {
         b.addEventListener('click', function () {
