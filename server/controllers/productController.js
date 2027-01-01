@@ -487,7 +487,7 @@ exports.deleteProduct = async (req, res) => {
 // جلب المنتجات
 exports.getProducts = async (req, res) => {
   const { storeId } = req.params;
-  const { category, random, limit, sort, filter, search, page } = req.query;
+  const { category, random, limit, sort, filter, search, page, after } = req.query;
 
   try {
     logger.info('products_fetch_attempt', {
@@ -520,14 +520,49 @@ exports.getProducts = async (req, res) => {
       query.productName = { $regex: search, $options: 'i' };
     }
 
-    let productsQuery = Product.find(query).select(PUBLIC_PRODUCT_PROJECTION).populate({
+    // Keyset paging: after=<createdAt>_<id>. An empty value asks for the first
+    // page in cursor order. Without this parameter nothing about this route
+    // changes.
+    const cursorRaw = typeof after === 'string' ? after : (Array.isArray(after) ? after[0] : undefined);
+    let cursor = null;
+    if (cursorRaw !== undefined) {
+      if (page) {
+        return res.status(400).json({ message: 'استخدم page أو after، مش الاتنين مع بعض.' });
+      }
+      if (sort && sort !== 'date-desc') {
+        return res.status(400).json({ message: 'after محتاج sort=date-desc.' });
+      }
+      if (cursorRaw !== '') {
+        const sep = cursorRaw.lastIndexOf('_');
+        const cPart = sep > 0 ? cursorRaw.slice(0, sep) : '';
+        const idPart = sep > 0 ? cursorRaw.slice(sep + 1) : '';
+        const cDate = new Date(cPart);
+        if (!cPart || !idPart || isNaN(cDate.getTime()) || !mongoose.Types.ObjectId.isValid(idPart)) {
+          return res.status(400).json({ message: 'الكورسور غير صالح، ابدأ من أول القائمة.' });
+        }
+        cursor = { createdAt: cDate, id: new mongoose.Types.ObjectId(idPart) };
+      }
+    }
+    const findQuery = cursor ? {
+      ...query,
+      $or: [
+        { createdAt: { $lt: cursor.createdAt } },
+        { createdAt: cursor.createdAt, _id: { $lt: cursor.id } },
+      ],
+    } : query;
+
+    let productsQuery = Product.find(findQuery).select(PUBLIC_PRODUCT_PROJECTION).populate({
       path: 'category',
       select: 'name',
       options: { lean: true }
     });
 
     // الترتيب
-    if (sort === 'price-asc') {
+    if (cursorRaw !== undefined) {
+      // Cursor mode always uses the same total order the cursor is built from,
+      // including the first page, or the boundary would not be well defined.
+      productsQuery = productsQuery.sort({ createdAt: -1, _id: -1 });
+    } else if (sort === 'price-asc') {
       productsQuery = productsQuery.sort({ price: 1 });
     } else if (sort === 'price-desc') {
       productsQuery = productsQuery.sort({ price: -1 });
@@ -538,7 +573,7 @@ exports.getProducts = async (req, res) => {
     // Pagination
     const pageNum = parseInt(page) || 1;
     const limitNum = parseInt(limit) || 10;
-    const skip = (pageNum - 1) * limitNum;
+    const skip = cursor ? 0 : (pageNum - 1) * limitNum;
 
     // جلب عدد المنتجات الكلي
     const total = await Product.countDocuments(query);
