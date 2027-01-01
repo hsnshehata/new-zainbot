@@ -233,9 +233,10 @@ test('the summary is cleared for every mode that is not the review step', () => 
   } finally { h.done(); }
 });
 
-test('the markup ships three open groups and a summary slot inside the advanced block', () => {
+test('the markup ships three collapsed groups and a summary slot inside the advanced block', () => {
   const advanced = FORM.slice(FORM.indexOf('id="agentCreateAdvanced"'));
-  assert.equal((advanced.match(/<details class="agent-adv-group" open>/g) || []).length, 3);
+  assert.equal((advanced.match(/<details class="agent-adv-group">/g) || []).length, 3);
+  assert.equal((advanced.match(/<details class="agent-adv-group" open>/g) || []).length, 0, 'a new agent starts collapsed');
   assert.equal((advanced.match(/<\/details>/g) || []).length, 3);
   assert.match(advanced, /<div id="agentReviewSummary" class="agent-review-summary" hidden><\/div>/);
   assert.equal((HTML.match(/<details/g) || []).length, (HTML.match(/<\/details>/g) || []).length, 'details tags balance in the whole file');
@@ -261,5 +262,48 @@ test('editing a field on the review step refreshes the summary immediately', () 
     h.form.fire('input', { target: h.nodes.agentName });
     assert.equal(box.hidden, true, 'basics stays free of the summary');
     assert.deepEqual(box.children, []);
+  } finally { h.done(); }
+});
+
+test('create opens collapsed, edit stays open, and Back keeps the merchant choice', () => {
+  assert.match(JS, /document\.querySelectorAll\('#agentCreateAdvanced \.agent-adv-group'\)\.forEach\(\(group\) => \{ group\.open = Boolean\(bot\); \}\);/,
+    'openAgentModal decides the initial state from the mode');
+  const h = harness();
+  try {
+    const groups = [el({ open: false }), el({ open: false }), el({ open: false })];
+    const savedQuery = globalThis.document.querySelectorAll;
+    globalThis.document.querySelectorAll = (sel) => (sel === '#agentCreateAdvanced .agent-adv-group' ? groups : []);
+    // edit mode opens every group
+    groups.forEach((g) => { g.open = Boolean({ _id: 'bot1' }); });
+    assert.ok(groups.every((g) => g.open), 'edit shows every group');
+    // create mode collapses them
+    groups.forEach((g) => { g.open = Boolean(null); });
+    assert.ok(groups.every((g) => !g.open), 'create starts collapsed');
+    // the merchant opens one, then Back -> Review: the step functions never touch `open`
+    groups[1].open = true;
+    h.form.dataset.createStep = 'review';
+    globalThis.setAgentCreateStep('basics');
+    globalThis.setAgentCreateStep('review');
+    assert.equal(groups[1].open, true, 'the opened group survives Back -> Review');
+    assert.equal(groups[0].open, false, 'the closed ones stay closed');
+    globalThis.document.querySelectorAll = savedQuery;
+  } finally { h.done(); }
+});
+
+test('a language switch refreshes the summary too', () => {
+  assert.match(JS, /renderOnboarding\(\);\n    renderAgentReviewSummary\(\);\n    renderCatalogStatus\(\);/,
+    'applyLanguage rebuilds the summary after the i18n pass');
+  const h = harness();
+  try {
+    const box = h.nodes.agentReviewSummary;
+    h.form.dataset.createStep = 'review';
+    h.nodes.agentName.value = 'اسم';
+    globalThis.renderAgentReviewSummary();
+    assert.equal(box.hidden, false);
+    assert.equal(box.children[0].textContent, 'المراجعة', 'the heading follows the current language');
+    globalThis.translations.en = { agent_review_summary_title: 'Review', agent_name: 'Agent name' };
+    globalThis.currentLanguage = 'en';
+    globalThis.renderAgentReviewSummary();
+    assert.equal(box.children[0].textContent, 'Review', 'the heading switched language');
   } finally { h.done(); }
 });

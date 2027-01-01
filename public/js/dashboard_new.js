@@ -431,6 +431,7 @@
     if (channelStatusSnapshot && String(channelStatusSnapshot.botId) === String(currentBot?._id)) renderChannelStatuses(channelStatusSnapshot.states);
     if (window.__zainbotRenderSettingsSummary) window.__zainbotRenderSettingsSummary();
     renderOnboarding();
+    renderAgentReviewSummary();
     renderCatalogStatus();
     if (storeModule) storeModule.refreshLanguage(currentLanguage);
     // Registry renderers (agents, recipients, admin table, inbox list) re-render
@@ -5137,6 +5138,10 @@
     if (!agentModal || !form) return;
     form.reset();
     resetAgentReviewSummary();
+    // A new agent starts with the groups collapsed; editing keeps every group
+    // open so the current settings are visible. Back/Review never reopens the
+    // modal, so the merchant's own open/closed choices survive that round trip.
+    document.querySelectorAll('#agentCreateAdvanced .agent-adv-group').forEach((group) => { group.open = Boolean(bot); });
     document.getElementById('agentId').value = bot?._id || '';
     document.getElementById('agentModalTitle').textContent = bot ? (translations[currentLanguage] || translations.en).agent_modal_edit : (translations[currentLanguage] || translations.en).agent_modal_create;
     
