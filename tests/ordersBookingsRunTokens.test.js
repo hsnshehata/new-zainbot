@@ -202,6 +202,39 @@ test('two retries of the same list drop the older reply, not the newer one', asy
   assert.deepEqual(h.state().orders.map((o) => o._id), ['new'], 'a late reply from the first run is still dropped');
 });
 
+test('a stale bookings reply arriving after a newer one is dropped, not painted over it', async () => {
+  const h = makeHarness();
+  const load = h.loadOrdersData();
+  await tick();
+  h.reject('bookings', 0);
+  await tick();
+  assert.equal(h.state().bookingsFailed, true);
+
+  // two retries of the bookings list alone: only the newer reply owns it
+  const first = h.retryBookings();
+  await tick();
+  const second = h.retryBookings();
+  await tick();
+  assert.equal(h.calls.bookings, 3, 'the wrapper plus two retries');
+
+  const paintsBefore = h.renders.bookings;
+  h.resolve('bookings', 2, bookingsOk([{ _id: 'new' }]));
+  await tick();
+  assert.deepEqual(h.state().bookings.map((b) => b._id), ['new'], 'the newer reply paints');
+  assert.equal(h.renders.bookings - paintsBefore, 1);
+
+  // the older reply arrives afterwards: it must be thrown away, not painted over
+  const paintsAfter = h.renders.bookings;
+  h.resolve('bookings', 1, bookingsOk([{ _id: 'old' }]));
+  await tick();
+  assert.deepEqual(h.state().bookings.map((b) => b._id), ['new'], 'the late older reply never replaces the newer list');
+  assert.equal(h.renders.bookings - paintsAfter, 0, 'and it does not repaint the bookings table');
+  assert.equal(h.state().bookingsFailed, false, 'a dropped reply is not reported as a failure');
+
+  h.resolve('orders', 0, ordersOk([]));
+  await Promise.all([load, first, second]);
+});
+
 test('an ordinary load still paints both lists with no cross-talk', async () => {
   const h = makeHarness();
   const load = h.loadOrdersData();
