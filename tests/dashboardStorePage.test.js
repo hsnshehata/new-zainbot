@@ -21,7 +21,7 @@ test('dashboard has a Store menu item, page section and a lazily loaded store ch
     html, /<script src="js\/dashboard-store\.js/,
     'the store suite must not be an eager script any more'
   );
-  assert.match(lazy, /'\/js\/dashboard-store\.js'/, 'the loader map must carry the store suite');
+  assert.match(lazy, /'\/js\/dashboard-store\.js(\?v=[A-Za-z0-9._-]+)?'/, 'the loader map must carry the store suite');
   assert.match(translations, /menu_store: 'Store'/);
   assert.match(translations, /menu_store: 'المتجر'/);
   assert.match(main, /tabId === 'page-store'/);
