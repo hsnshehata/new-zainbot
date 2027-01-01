@@ -870,6 +870,10 @@
     #agentForm[data-create-step] .db-modal-footer { flex-wrap: wrap; }
     #agentForm[data-create-step] .agent-create-intro { margin: 0 0 16px; color: var(--text); }
 
+    /* The working-hours field is dir="ltr" so "09:00 - 22:00" keeps its order;
+       on the Arabic page its text still has to sit under its right-hand label. */
+    html[dir="rtl"] #agentBookingWorkingHours { text-align: right; }
+
     /* Responsive adjustments */
     @media (max-width: 991px) {
       .db-sidebar {
@@ -3046,11 +3050,11 @@
                 <div id="bookingToolSettingsGroup" style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:12px;">
                   <div class="form-group" style="margin-bottom:0;">
                     <label for="agentBookingWorkingHours" style="font-size:12px;" data-i18n="agent_booking_hours_label">Working Hours</label>
-                    <input id="agentBookingWorkingHours" class="form-control" placeholder="09:00 - 22:00" value="09:00 - 22:00" />
+                    <input id="agentBookingWorkingHours" class="form-control" placeholder="09:00 - 22:00" value="09:00 - 22:00" dir="ltr" />
                   </div>
                   <div class="form-group" style="margin-bottom:0;">
                     <label for="agentBookingDefaultService" style="font-size:12px;" data-i18n="agent_booking_service_label">Default Service / Purpose</label>
-                    <input id="agentBookingDefaultService" class="form-control" placeholder="استشارة / موعد" value="استشارة / موعد" />
+                    <input id="agentBookingDefaultService" class="form-control" />
                   </div>
                 </div>
               </div>
