@@ -43,14 +43,19 @@ test('create flow posts the selected agent and keeps the cart on', () => {
   assert.match(code, /\/api\/stores\/mine\?botId=/);
 });
 
-test('the preview note says the images are the layout only, not the merchant store', () => {
+test('the preview note says the images are static and not a preview of the store', () => {
   const win = { location: { origin: 'https://zainbot.com' }, document: {} };
   vm.runInNewContext(code, { window: win, globalThis: win }, { filename: 'dashboard-store.js' });
   const { _text } = win.ZainBotStore;
   assert.equal(_text.en.preview_note,
-    'These images show the template layout only and do not reflect unsaved appearance changes. Previewing does not save or change your selection.');
+    'These static images illustrate the template design only, not your store or its appearance changes. Previewing does not save anything or change your template choice.');
   assert.equal(_text.ar.preview_note,
-    'الصور توضح شكل القالب فقط، ولا تعكس تغييرات المظهر غير المحفوظة. المعاينة لا تحفظ ولا تغيّر اختيارك.');
+    '\u0627\u0644\u0635\u0648\u0631 \u062b\u0627\u0628\u062a\u0629 \u0648\u062a\u0648\u0636\u062d \u062a\u0635\u0645\u064a\u0645 \u0627\u0644\u0642\u0627\u0644\u0628 \u0641\u0642\u0637\u060c \u0648\u0644\u064a\u0633\u062a \u0645\u0639\u0627\u064a\u0646\u0629 \u0644\u0645\u062a\u062c\u0631\u0643 \u0623\u0648 \u062a\u063a\u064a\u064a\u0631\u0627\u062a \u0645\u0638\u0647\u0631\u0647. \u0627\u0644\u0645\u0639\u0627\u064a\u0646\u0629 \u0644\u0627 \u062a\u062d\u0641ظ \u0623\u064a \u0634\u064a\u0621 \u0648\u0644\u0627 \u062a\u063a\u064a\u0651\u0631 \u0627\u062e\u062a\u064a\u0627\u0631 \u0627\u0644\u0642\u0627\u0644\u0628.');
+  // The earlier wording implied the pictures follow the appearance once saved.
+  assert.doesNotMatch(_text.en.preview_note, /unsaved appearance changes/);
+  assert.doesNotMatch(_text.ar.preview_note, /\u063a\u064a\u0631 \u0627\u0644\u0645\u062d\u0641\u0648\u0638\u0629/);
+  assert.match(_text.en.preview_note, /not your store or its appearance changes/);
+  assert.match(_text.ar.preview_note, /\u0644\u064a\u0633\u062a \u0645\u0639\u0627\u064a\u0646\u0629 \u0644\u0645\u062a\u062c\u0631\u0643/);
   assert.equal(Object.keys(_text.en).sort().join(','), Object.keys(_text.ar).sort().join(','), 'both languages carry the same keys');
 });
 
