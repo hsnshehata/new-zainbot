@@ -69,10 +69,18 @@
     ]);
 
     const categories = categoriesRes.ok ? await categoriesRes.json() : [];
-    const productsPayload = productsRes.ok ? await productsRes.json() : { products: [], total: 0 };
+    // فشل طلب المنتجات مش «صفر منتجات»: بنرجّع الحقيقة عشان الـbootstrap
+    // يرسم حالة خطأ مؤقتة بدل ما القالب يفسّرها «مفيش منتجات مطابقة».
+    const productsPayload = productsRes.ok ? await productsRes.json() : null;
     const bestsellers = bestsellersRes.ok ? await bestsellersRes.json() : [];
 
-    return { store, categories, products: productsPayload.products, bestsellers };
+    return {
+      store,
+      categories,
+      products: productsPayload ? productsPayload.products : [],
+      bestsellers,
+      productsOk: Boolean(productsPayload)
+    };
   }
 
   // تطبيق ألوان البراند على :root
@@ -98,6 +106,66 @@
     document.documentElement.dir = dir;
     document.body.dir = dir;
   }
+  // لغة الصفحة من الرابط (?lang=en). متاحة قبل تحميل ملفات اللغة، عشان
+  // حالة الخطأ المؤقتة تتكتب بنفس لغة الصفحة.
+  function pageLang(){
+    try {
+      const values = new URL(location.href).searchParams.getAll('lang');
+      return values.length === 1 && values[0] === 'en' ? 'en' : 'ar';
+    } catch (_) { return 'ar'; }
+  }
+
+  const TEMPORARY_ERROR_TEXT = {
+    ar: {
+      title: 'تعذر تحميل المتجر',
+      body: 'حصلت مشكلة مؤقتة وإحنا بنجيب منتجات المتجر. جرّب تاني بعد لحظة.',
+      retry: 'حاول تاني'
+    },
+    en: {
+      title: 'The store did not load',
+      body: 'Something went wrong while loading the store products. Please try again in a moment.',
+      retry: 'Try again'
+    }
+  };
+
+  // حالة خطأ مؤقتة بدل «مفيش منتجات مطابقة»: القوالب مابتترسمش خالص لما طلب
+  // المنتجات يفشل، والشاشة بتقول الحقيقة مع زرار إعادة محاولة.
+  function renderTemporaryError(container, opts){
+    const lang = pageLang();
+    const text = TEMPORARY_ERROR_TEXT[lang];
+    const box = document.createElement('div');
+    box.id = 'store-temporary-error';
+    box.setAttribute('role', 'alert');
+    box.style.cssText = 'max-width:560px;margin:64px auto;padding:28px 24px;border:1px solid #d1d5db;border-radius:14px;background:#fff;color:#1f2937;text-align:center;font-family:inherit;';
+    const heading = document.createElement('h2');
+    heading.textContent = text.title;
+    heading.style.cssText = 'margin:0 0 10px;font-size:20px;';
+    const message = document.createElement('p');
+    message.textContent = text.body;
+    message.style.cssText = 'margin:0 0 18px;font-size:15px;line-height:1.6;color:#4b5563;';
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.id = 'store-temporary-error-retry';
+    retry.textContent = text.retry;
+    retry.style.cssText = 'padding:10px 22px;border:0;border-radius:10px;background:var(--primary-color,#4f46e5);color:#fff;font-size:15px;cursor:pointer;';
+    retry.addEventListener('click', function(){
+      retry.disabled = true;
+      if (container) container.replaceChildren();
+      const currentLoader = document.getElementById('landing-loader');
+      if (currentLoader) currentLoader.remove();
+      bootstrap();
+    });
+    box.appendChild(heading);
+    box.appendChild(message);
+    box.appendChild(retry);
+    applyLocale(lang);
+    if (opts && opts.title) document.title = opts.title;
+    if (container) container.replaceChildren(box);
+    const loader = document.getElementById('landing-loader');
+    if (loader) loader.remove();
+    return box;
+  }
+
   async function loadWithArabicFallback(load, modern, legacy){
     try { await load(modern); return true; }
     catch (_) { await load(legacy); return false; }
@@ -143,8 +211,14 @@
       log('Fetching bundle for', storeLink);
       const params = new URLSearchParams(location.search);
       const requestedProductId = params.get('product');
-      const { store, categories, products, bestsellers } = await fetchStoreBundle(storeLink, { preloadAll: !!requestedProductId });
+      const { store, categories, products, bestsellers, productsOk } = await fetchStoreBundle(storeLink, { preloadAll: !!requestedProductId });
       applyBrandPalette(store);
+      if (!productsOk){
+        // مفيش رسم قالب خالص: القالب بيعرض «مفيش منتجات مطابقة» لأي قائمة فاضية.
+        log('Products request failed — showing the temporary error state');
+        renderTemporaryError(container);
+        return;
+      }
 
       const layoutId = store?.adminConfig?.landingLayout || 'layout1';
       const assets = TEMPLATE_ASSETS[layoutId] || TEMPLATE_ASSETS.layout1;
@@ -258,12 +332,8 @@
       document.title = arabicTitle;
       console.error('[Landing] ❌', err);
       const container = document.getElementById('store-app');
-      if (container){
-        const box = document.createElement('div');
-        box.style.cssText = 'padding:32px; color:#b91c1c;';
-        box.textContent = 'حدث خطأ أثناء تحميل صفحة الهبوط: ' + (!wasEnglish && err && err.message ? err.message : '');
-        container.replaceChildren(box);
-      }
+      // نفس الحالة المؤقتة المترجمة بدل الصندوق الأحمر العربي الثابت.
+      renderTemporaryError(container, { title: arabicTitle });
     }
   }
 
