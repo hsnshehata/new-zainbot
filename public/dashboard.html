@@ -243,6 +243,17 @@
     .onboarding-step h3 { font-size: 15px; margin: 10px 0 6px; overflow-wrap: anywhere; }
     .onboarding-step p { font-size: 13px; color: var(--text-muted); margin: 0 0 16px; overflow-wrap: anywhere; }
     .onboarding-step .btn { white-space: normal; text-align: center; }
+    .agent-adv-group { border:1px solid var(--glass-border); border-radius:12px; padding:12px 14px; margin-top:14px; background:rgba(255,255,255,.02); }
+    .agent-adv-group > summary { cursor:pointer; font-weight:600; color:var(--text); font-size:14px; }
+    .agent-adv-group[open] > summary { margin-bottom:12px; }
+    .agent-review-summary { border:1px solid var(--glass-border); border-radius:12px; padding:14px 16px; background:rgba(255,255,255,.03); margin-bottom:8px; }
+    .agent-review-summary h4 { margin:0 0 10px; font-size:15px; }
+    .agent-review-list { display:grid; grid-template-columns:minmax(120px,180px) 1fr; gap:8px 14px; margin:0; }
+    .agent-review-list dt { color:var(--text-muted); font-size:13px; }
+    .agent-review-list dd { margin:0; font-size:13px; overflow-wrap:anywhere; }
+    .agent-review-details { margin-top:12px; }
+    .agent-review-details > summary { cursor:pointer; font-size:13px; color:var(--cyan); font-weight:600; }
+    @media (max-width: 600px) { .agent-review-list { grid-template-columns:1fr; } }
     .onboarding-step[data-recommended="true"] { border-color: var(--cyan); box-shadow: inset 0 0 0 1px rgba(6,182,212,.55); }
     .onboarding-next { display: inline-block; margin-inline-start: 8px; padding: 2px 8px; border-radius: 999px; background: #0b3a44; color: #a5f3fc; font-size: 11px; font-weight: 700; letter-spacing: .2px; }
     .onboarding-next[hidden] { display: none; }
@@ -3004,13 +3015,27 @@
           <div class="form-group"><label for="agentDescription" data-i18n="agent_description">Description</label><input id="agentDescription" class="form-control" maxlength="500" placeholder="What this agent is responsible for" data-i18n-placeholder="agent_description_placeholder" /></div>
           <div class="form-group"><label for="agentWelcomeMessage" data-i18n="agent_welcome_message">Welcome message</label><textarea id="agentWelcomeMessage" class="form-control" rows="2" maxlength="500"></textarea></div>
           <div id="agentCreateAdvanced" class="agent-create-step">
+          <div id="agentReviewSummary" class="agent-review-summary" hidden></div>
+          <details class="agent-adv-group" open><summary data-i18n="agent_group_personality">Personality & replies</summary>
           <div class="form-group"><label for="agentInstructions" data-i18n="agent_instructions">Instructions</label><textarea id="agentInstructions" class="form-control" rows="7" maxlength="12000" placeholder="Tone, source of truth, do-not-do rules, and escalation behavior" data-i18n-placeholder="agent_instructions_placeholder"></textarea></div>
           <div class="form-group"><label for="agentObjectives" data-i18n="agent_objectives">Objectives</label><textarea id="agentObjectives" class="form-control" rows="3" placeholder="One objective per line" data-i18n-placeholder="agent_objectives_placeholder"></textarea></div>
           <div class="form-group"><label for="agentHandoffKeywords" data-i18n="agent_handoff_keywords">Human handoff keywords</label><input id="agentHandoffKeywords" class="form-control" placeholder="human, manager, complaint" data-i18n-placeholder="agent_handoff_placeholder" /></div>
           
+          <div class="form-group" style="margin-top:16px; border-top:1px solid var(--glass-border); padding-top:16px;">
+            <label for="agentReplyMode" data-i18n="agent_reply_mode_label">Reply Mode</label>
+            <select id="agentReplyMode" class="form-control">
+              <option value="auto" data-i18n="reply_mode_auto">Auto-reply</option>
+              <option value="copilot" data-i18n="reply_mode_copilot">Copilot mode (approve before sending)</option>
+              <option value="manual" data-i18n="reply_mode_manual">Manual only</option>
+            </select>
+            <small style="display:block; margin-top:6px; color:var(--text-muted); font-size:12px;" data-i18n="reply_mode_copilot_hint">Copilot mode supports WhatsApp, Facebook, and Instagram; live web chat stays manual.</small>
+          </div>
+
+          <label style="display:flex; align-items:center; gap:8px; margin-top:12px;"><input id="agentAutoReplyEnabled" type="checkbox" checked /> <span data-i18n="agent_auto_reply">AI auto-reply enabled</span></label>
+          </details>
           <!-- Agent Tools Section -->
-          <div style="border-top:1px solid var(--glass-border); padding-top:16px; margin-top:16px;">
-            <h4 style="margin-bottom:12px; font-size:15px; color:var(--cyan);" data-i18n="agent_tools_section_title"><i class="fas fa-tools"></i> Agent Tools</h4>
+          <details class="agent-adv-group" open><summary data-i18n="agent_tools_section_title">Agent Tools</summary>
+          <div>
             <div style="display:flex; flex-direction:column; gap:12px;">
               <!-- Booking Tool -->
               <div class="glass-card" style="padding:14px; background:rgba(255,255,255,0.02);">
@@ -3138,9 +3163,10 @@
             </div>
           </div>
 
+          </details>
           <!-- Agent Skills Section -->
-          <div style="border-top:1px solid var(--glass-border); padding-top:16px; margin-top:16px;">
-            <h4 style="margin-bottom:12px; font-size:15px; color:var(--purple-light);" data-i18n="agent_skills_section_title"><i class="fas fa-brain"></i> Agent Skills</h4>
+          <details class="agent-adv-group" open><summary data-i18n="agent_skills_section_title">Agent Skills</summary>
+          <div>
             <div class="checkbox-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
               <label class="checkbox-item"><input type="checkbox" name="agentSkill" value="sales_consultant" checked /> <span data-i18n="skill_sales">Smart Sales Consultant</span></label>
               <label class="checkbox-item"><input type="checkbox" name="agentSkill" value="appointment_scheduler" checked /> <span data-i18n="skill_appointments">Appointment Coordinator</span></label>
@@ -3149,18 +3175,7 @@
               <label class="checkbox-item"><input type="checkbox" name="agentSkill" value="winback_agent" checked /> <span data-i18n="skill_winback">Customer Retention & Win-back</span></label>
             </div>
           </div>
-
-          <div class="form-group" style="margin-top:16px; border-top:1px solid var(--glass-border); padding-top:16px;">
-            <label for="agentReplyMode" data-i18n="agent_reply_mode_label">Reply Mode</label>
-            <select id="agentReplyMode" class="form-control">
-              <option value="auto" data-i18n="reply_mode_auto">Auto-reply</option>
-              <option value="copilot" data-i18n="reply_mode_copilot">Copilot mode (approve before sending)</option>
-              <option value="manual" data-i18n="reply_mode_manual">Manual only</option>
-            </select>
-            <small style="display:block; margin-top:6px; color:var(--text-muted); font-size:12px;" data-i18n="reply_mode_copilot_hint">Copilot mode supports WhatsApp, Facebook, and Instagram; live web chat stays manual.</small>
-          </div>
-
-          <label style="display:flex; align-items:center; gap:8px; margin-top:12px;"><input id="agentAutoReplyEnabled" type="checkbox" checked /> <span data-i18n="agent_auto_reply">AI auto-reply enabled</span></label>
+          </details>
           </div>
         </div>
         <div class="db-modal-footer"><button class="btn btn-secondary btn-sm agent-modal-close" type="button" data-i18n="btn_cancel">Cancel</button><button id="agentCreateBack" class="btn btn-secondary btn-sm agent-create-step" type="button" data-i18n="agent_create_back" hidden>Back</button><button id="agentCreateNext" class="btn btn-primary btn-sm agent-create-step" type="button" data-i18n="agent_create_next" hidden>Review settings</button><button class="btn btn-primary btn-sm agent-create-step" type="submit" data-i18n="agent_save">Save agent</button></div>
