@@ -870,6 +870,22 @@
     #agentForm[data-create-step] .db-modal-footer { flex-wrap: wrap; }
     #agentForm[data-create-step] .agent-create-intro { margin: 0 0 16px; color: var(--text); }
 
+    /* The overview's follow-up card: two buttons, each one a way into its screen. */
+    .overview-followup-card { display: flex; flex-direction: column; }
+    .overview-followup-actions { display: flex; flex-direction: column; gap: 10px; }
+    .overview-followup-action {
+      display: flex; flex-direction: column; gap: 4px; width: 100%; text-align: start;
+      padding: 12px 14px; border: 1px solid var(--glass-border); border-radius: 12px;
+      background: rgba(255, 255, 255, 0.03); color: var(--text);
+      font: inherit; cursor: pointer;
+    }
+    .overview-followup-action:hover, .overview-followup-action:focus-visible {
+      border-color: var(--cyan); background: rgba(6, 182, 212, 0.08);
+    }
+    .overview-followup-action:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+    .overview-followup-action-label { font-size: 14px; font-weight: 600; color: var(--text); }
+    .overview-followup-action-desc { font-size: 12px; line-height: 1.6; color: var(--text-muted); }
+
     /* The working-hours field is dir="ltr" so "09:00 - 22:00" keeps its order;
        on the Arabic page its text still has to sit under its right-hand label. */
     html[dir="rtl"] #agentBookingWorkingHours { text-align: right; }
@@ -1203,39 +1219,20 @@
               </div>
             </div>
 
-            <!-- Sales Funnel Card -->
-            <div class="glass-card" style="display:flex; flex-direction:column; justify-content:space-between;">
-              <h3 data-i18n="funnel_title" style="margin-bottom:16px;">Sales Pipeline</h3>
-              <div style="display:flex; flex-direction:column; gap:16px; flex:1; justify-content:center;">
-                <div>
-                  <div style="display:flex; justify-content:space-between; font-size:13px; margin-bottom:4px;">
-                    <span data-i18n="funnel_leads">New Leads</span>
-                    <strong id="funnelLeads">0</strong>
-                  </div>
-                  <div style="height:8px; background:rgba(255,255,255,0.05); border-radius:4px; overflow:hidden;">
-                    <div style="width:100%; height:100%; background:linear-gradient(90deg,#7c3aed,#a855f7);"></div>
-                  </div>
-                </div>
-                
-                <div>
-                  <div style="display:flex; justify-content:space-between; font-size:13px; margin-bottom:4px;">
-                    <span data-i18n="funnel_qualified">Qualified Leads</span>
-                    <strong id="funnelQualified">0</strong>
-                  </div>
-                  <div style="height:8px; background:rgba(255,255,255,0.05); border-radius:4px; overflow:hidden;">
-                    <div id="funnelQualifiedFill" style="width:0%; height:100%; background:linear-gradient(90deg,#3b82f6,#06b6d4);"></div>
-                  </div>
-                </div>
-
-                <div>
-                  <div style="display:flex; justify-content:space-between; font-size:13px; margin-bottom:4px;">
-                    <span data-i18n="funnel_closed">Closed Won</span>
-                    <strong id="funnelClosed">0</strong>
-                  </div>
-                  <div style="height:8px; background:rgba(255,255,255,0.05); border-radius:4px; overflow:hidden;">
-                    <div id="funnelClosedFill" style="width:0%; height:100%; background:linear-gradient(90deg,#06b6d4,#10b981);"></div>
-                  </div>
-                </div>
+            <!-- Follow-up & results. No counts here: the real numbers live on the
+                 screens these two buttons open, and a copy would go stale or mislead. -->
+            <div class="glass-card overview-followup-card">
+              <h3 data-i18n="followup_title" style="margin-bottom:6px;">Follow-up &amp; results</h3>
+              <p data-i18n="followup_desc" style="color:var(--text-muted);font-size:13px;line-height:1.7;margin:0 0 16px;">Two quick ways into the work this workspace is producing.</p>
+              <div class="overview-followup-actions">
+                <button type="button" class="overview-followup-action" data-followup-link="page-inbox">
+                  <span class="overview-followup-action-label" data-i18n="followup_inbox_label">Conversations</span>
+                  <span class="overview-followup-action-desc" data-i18n="followup_inbox_desc">Every customer thread, and the one that needs an answer.</span>
+                </button>
+                <button type="button" class="overview-followup-action" data-followup-link="page-orders">
+                  <span class="overview-followup-action-label" data-i18n="followup_orders_label">Orders &amp; bookings</span>
+                  <span class="overview-followup-action-desc" data-i18n="followup_orders_desc">What customers ordered or booked from the chat.</span>
+                </button>
               </div>
             </div>
           </div>

@@ -615,6 +615,14 @@
     }
   }
 
+  // The overview's follow-up buttons open their screen exactly like the sidebar does,
+  // focus included, so the merchant lands on the page that owns the work.
+  document.querySelectorAll('[data-followup-link]').forEach((button) => {
+    button.addEventListener('click', () => {
+      switchTab(button.getAttribute('data-followup-link'), { focusHeading: true });
+    });
+  });
+
   // Sidebar navigation click
   document.querySelectorAll('.menu-item').forEach(item => {
     item.addEventListener('click', () => {
