@@ -50,7 +50,7 @@ async function waitFor(fn, waitMs = 2000){
 }
 
 // productsStatus: a number, or (callNumber) => number.
-function start({ productsStatus = 200, storeStatus = 200, lang = 'ar' } = {}){
+function start({ productsStatus = 200, storeStatus = 200, primaryColor = null, lang = 'ar' } = {}){
   const rendered = { called: 0 };
   const body = makeNode('body');
   const head = makeNode('head');
@@ -69,7 +69,14 @@ function start({ productsStatus = 200, storeStatus = 200, lang = 'ar' } = {}){
 
   g.document = {
     title: 'landing',
-    documentElement: { style: { setProperty(){} }, lang: 'ar', dir: 'rtl' },
+    documentElement: {
+      style: {
+        values: {},
+        setProperty(name, value){ this.values[name] = value; },
+        getPropertyValue(name){ return this.values[name] || ''; }
+      },
+      lang: 'ar', dir: 'rtl'
+    },
     head, body,
     getElementById: (id) => (id === 'store-app' ? container : id === 'landing-loader' ? loader : null),
     createElement: (tag) => makeNode(tag),
@@ -86,7 +93,9 @@ function start({ productsStatus = 200, storeStatus = 200, lang = 'ar' } = {}){
       storeCalls += 1;
       const status = typeof storeStatus === 'function' ? storeStatus(storeCalls) : storeStatus;
       if (status !== 200) return { ok: false, status, json: async () => ({}) };
-      return { ok: true, json: async () => ({ _id: 's1', storeName: 'Demo', adminConfig: { landingLayout: 'layout1' } }) };
+      const store = { _id: 's1', storeName: 'Demo', adminConfig: { landingLayout: 'layout1' } };
+      if (primaryColor) store.primaryColor = primaryColor;
+      return { ok: true, json: async () => store };
     }
     if (target.includes('/categories')) return { ok: true, json: async () => [] };
     if (target.includes('/bestsellers')) return { ok: true, json: async () => [] };
@@ -129,6 +138,12 @@ function start({ productsStatus = 200, storeStatus = 200, lang = 'ar' } = {}){
     productsCalls: () => productsCalls,
     errorNode: () => findById(container, 'store-temporary-error'),
     errorText: () => textOf(findById(container, 'store-temporary-error')),
+    retryNode: () => findById(container, 'store-temporary-error-retry'),
+    focusRule: () => {
+      const box = findById(container, 'store-temporary-error');
+      const style = (box ? box.children : []).find((child) => child.tagName === 'STYLE');
+      return style ? style.textContent : null;
+    },
     retry: () => {
       const button = findById(container, 'store-temporary-error-retry');
       assert.ok(button && button.handlers.click, 'the temporary error state must offer a retry button');
@@ -191,5 +206,58 @@ test('a full bootstrap failure lands on the same temporary state and recovers', 
     await run.waitFor(() => run.rendered.called > 0);
     assert.equal(run.rendered.called, 1, 'retry re-runs bootstrap and renders once the store loads');
     assert.equal(run.errorNode(), null, 'the temporary state is gone after a successful retry');
+  } finally { run.done(); }
+});
+
+// WCAG 2.x relative luminance and contrast ratio, computed here so the test
+// measures the real numbers instead of trusting a comment.
+function relativeLuminance(hex){
+  const match = /^#?([0-9a-f]{6})$/i.exec(String(hex).trim());
+  assert.ok(match, 'expected a hex colour, got ' + hex);
+  const value = parseInt(match[1], 16);
+  const channels = [(value >> 16) & 255, (value >> 8) & 255, value & 255].map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+function contrastRatio(a, b){
+  const la = relativeLuminance(a);
+  const lb = relativeLuminance(b);
+  const hi = Math.max(la, lb);
+  const lo = Math.min(la, lb);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+for (const lang of ['ar', 'en']){
+  test(`the retry button keeps its own contrast on any brand colour (${lang})`, async () => {
+    for (const brand of ['#ffffff', '#f3f4f6', '#4f46e5', '#111827']){
+      const run = start({ productsStatus: 503, primaryColor: brand, lang });
+      try {
+        await run.waitFor(() => Boolean(run.errorNode()));
+        const button = run.retryNode();
+        assert.ok(button, 'the retry button must exist');
+        const css = button.style.cssText;
+        const background = (/background:\s*([^;]+)/.exec(css) || [])[1];
+        assert.ok(background, 'the retry button must set its own background');
+        assert.doesNotMatch(background, /var\(/, 'the background must not follow the brand variable');
+        assert.notEqual(background.trim().toLowerCase(), String(brand).toLowerCase(), 'the background must not be the brand colour');
+        assert.equal(background.trim().toLowerCase(), '#3730a3', 'the retry background is the fixed dark indigo');
+        const ratio = contrastRatio(background, '#ffffff');
+        assert.ok(ratio >= 4.5, `white text on ${background} must reach 4.5:1, got ${ratio.toFixed(2)}`);
+        assert.match(css, /font-weight:\s*600/, 'the retry label carries weight 600');
+        assert.equal(globalThis.document.documentElement.style.getPropertyValue('--primary-color'), brand, 'the brand colour still reaches the page palette');
+      } finally { run.done(); }
+    }
+  });
+}
+
+test('the temporary error state ships a visible focus ring for the retry button', async () => {
+  const run = start({ productsStatus: 503, lang: 'ar' });
+  try {
+    await run.waitFor(() => Boolean(run.errorNode()));
+    const rule = run.focusRule();
+    assert.ok(rule, 'a <style> element must live inside the error state');
+    assert.match(rule, /#store-temporary-error-retry:focus-visible\{outline:3px solid #1f2937;outline-offset:2px\}/);
   } finally { run.done(); }
 });
