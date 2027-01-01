@@ -823,6 +823,19 @@
     } while (true);
     return rules;
   }
+  // Which guide card leads next, and whether the guide is finished.
+  // Pure display decision: it reads the snapshot only and never changes it.
+  function onboardingNextStep(snapshot, canRetry) {
+    const none = { card: null, state: 'none' };
+    if (!snapshot || canRetry) return none;
+    if (snapshot.status === 'empty') return { card: 'personalized', state: 'next' };
+    if (snapshot.status !== 'ready') return none;
+    for (const key of ['personalized', 'trained', 'tested']) {
+      if (!snapshot.steps || !snapshot.steps[key]) return { card: key, state: 'next' };
+    }
+    return { card: null, state: 'done' };
+  }
+
   function renderOnboarding() {
     if (!guide) return;
     const t = translations[currentLanguage] || translations.en;
@@ -835,9 +848,11 @@
     document.getElementById('onboardingProgress').textContent = snapshot?.status === 'ready'
       ? ((snapshot.steps.tested && !snapshot.steps.connected && t.onboard_first_reply_complete) || t.onboard_progress).replace('{count}', Object.values(snapshot.steps).filter(Boolean).length)
       : snapshot?.status === 'empty' ? t.onboard_no_bot : snapshot?.status === 'error' ? errorText : t.onboard_checking;
+    const next = onboardingNextStep(snapshot, canRetry);
+    const allDone = next.state === 'done';
     const feedback = document.getElementById('onboardingFeedback');
-    feedback.hidden = (snapshot?.status === 'ready' && !noReply) || !snapshot;
-    feedback.textContent = snapshot?.status === 'empty' ? t.onboard_no_bot : snapshot?.status === 'error' ? errorText : noReply ? t.onboard_no_reply_yet : '';
+    feedback.hidden = (snapshot?.status === 'ready' && !noReply && !allDone) || !snapshot;
+    feedback.textContent = snapshot?.status === 'empty' ? t.onboard_no_bot : snapshot?.status === 'error' ? errorText : allDone ? (t.onboard_all_done || '') : noReply ? t.onboard_no_reply_yet : '';
     const personalize = document.getElementById('onboardPersonalize');
     personalize.textContent = snapshot?.status === 'empty' ? t.onboard_create : t.onboard_personalize_action;
     document.getElementById('onboardTrain').disabled = !currentBot;
@@ -848,6 +863,20 @@
       const done = snapshot?.status === 'ready' && snapshot.steps[key];
       step.dataset.state = done ? 'done' : 'pending';
       step.querySelector('.onboarding-status').textContent = snapshot?.status === 'ready' ? (done ? t.onboard_done : key === 'connected' ? (t.onboard_optional || t.onboard_todo) : t.onboard_todo) : '';
+      // Recommendation styling is reset on every render, for every state and
+      // language, so a stale highlight can never survive a snapshot change.
+      const recommended = next.card === key;
+      step.dataset.recommended = recommended ? 'true' : 'false';
+      const badge = step.querySelector('.onboarding-next');
+      if (badge) {
+        badge.hidden = !recommended;
+        badge.textContent = recommended ? (t.onboard_next_step || '') : '';
+      }
+      const action = step.querySelector('.btn');
+      if (action) {
+        action.classList.toggle('btn-primary', recommended);
+        action.classList.toggle('btn-secondary', !recommended);
+      }
     }
   }
 
