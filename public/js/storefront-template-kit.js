@@ -207,7 +207,13 @@
         if (thumb){
           const src = images[Number(thumb.getAttribute('data-idx'))];
           const main = backdrop.querySelector('.stk-detail-main img');
-          if (src && main) main.src = img(src);
+          if (src && main){
+            // A reused <img> keeps the one-time placeholder guard from an earlier
+            // failed image; clear it so a later broken thumbnail still falls back.
+            delete main.dataset.phDone;
+            main.alt = p.productName || '';
+            main.src = img(src);
+          }
           return;
         }
         if (e.target.closest('[data-detail-share]')){ shareProduct(p); return; }
