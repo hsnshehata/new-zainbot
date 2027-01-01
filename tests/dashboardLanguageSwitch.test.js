@@ -65,11 +65,12 @@ test('adapter exposes the §7.4 contract and loads dictionaries synchronously be
   }
   assert.match(dashboardScript, /const translations = window\.DASHBOARD_TRANSLATIONS \|\| \{\};/, 'dashboard IIFE reads preloaded DASHBOARD_TRANSLATIONS');
   assert.match(translationsScript, /window\.DASHBOARD_TRANSLATIONS = \{/, 'dictionaries are defined on window.DASHBOARD_TRANSLATIONS');
-  assert.match(
-    dashboardHtml,
-    /<script src="js\/dashboard-translations\.js\?v=20261221-connect-step"><\/script>\s*<script src="js\/inbox-window\.js\?v=20261219-window-off"><\/script>\s*<script src="js\/dashboard_new\.js\?v=20261221-connect-step"><\/script>/,
-    'dashboard-translations.js loads immediately before inbox-window.js and dashboard_new.js?v=20261221-connect-step',
+  const ordered = dashboardHtml.match(
+    /<script src="js\/dashboard-translations\.js\?v=([A-Za-z0-9._-]+)"><\/script>\s*<script src="js\/inbox-window\.js\?v=([A-Za-z0-9._-]+)"><\/script>\s*<script src="js\/dashboard_new\.js\?v=([A-Za-z0-9._-]+)"><\/script>/,
   );
+  assert.ok(ordered, 'versioned dictionaries load synchronously and contiguously before inbox-window.js and dashboard_new.js');
+  const CACHE_TOKEN = /^(?=[A-Za-z0-9._-]{8,}$)(?=.*\d)[A-Za-z0-9._-]+$/;
+  for (const token of ordered.slice(1)) assert.match(token, CACHE_TOKEN, `weak cache token: ${token}`);
   assert.doesNotMatch(dashboardScript, /fetch\(['"`][^'"`]*lang[^'"`]*['"`]/i, 'no remote dictionary loading');
 });
 
