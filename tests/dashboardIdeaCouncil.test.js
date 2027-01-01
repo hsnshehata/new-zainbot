@@ -277,6 +277,37 @@ test('renderIdeaReport returns the active run id and honors explicit selection',
   assert.equal(reselect, 'r1', 'explicit selection wins; prev id threads through');
 });
 
+test('report sources stay scoped to the selected round, including an empty archive and legacy data', () => {
+  const doc = makeDocument();
+  const c = makeCouncil(doc);
+  const sourceA = { title: 'Round one source', url: 'https://example.invalid/round-one' };
+  const sourceB = { title: 'Round two source', url: 'https://example.invalid/round-two' };
+  const report = { verdict: 'BUILD' };
+  const idea = {
+    _id: 'synthetic-idea',
+    runs: [
+      { runId: 'r1', roundNumber: 1, agents: [], finalReport: report, sourceReferences: [] },
+      { runId: 'r2', roundNumber: 2, agents: [], finalReport: report, sourceReferences: [sourceB] },
+    ],
+    marketResearchPack: { sources: [sourceB] },
+  };
+  const html = () => doc.getElementById('ideaSourcesList').innerHTML;
+  c.renderIdeaReport(idea, 'r1');
+  assert.match(html(), /idea_no_sources/);
+  assert.doesNotMatch(html(), /Round two source/);
+  c.renderIdeaReport(idea, 'r2');
+  assert.match(html(), /Round two source/);
+  c.renderIdeaReport(idea, 'r1');
+  assert.match(html(), /idea_no_sources/);
+  assert.doesNotMatch(html(), /Round two source/);
+  idea.runs[0].sourceReferences = [sourceA];
+  c.renderIdeaReport(idea, 'r1');
+  assert.match(html(), /Round one source/);
+  assert.doesNotMatch(html(), /Round two source/);
+  c.renderIdeaReport({ _id: 'legacy', synthesisReport: report, marketResearchPack: { sources: [sourceA] } });
+  assert.match(html(), /Round one source/);
+});
+
 test('renderTruthBoard routes updates through the injected updater, never a global', () => {
   const doc = makeDocument();
   const calls = [];
