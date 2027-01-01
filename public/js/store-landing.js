@@ -147,7 +147,9 @@
     retry.type = 'button';
     retry.id = 'store-temporary-error-retry';
     retry.textContent = text.retry;
-    retry.style.cssText = 'padding:10px 22px;border:0;border-radius:10px;background:var(--primary-color,#4f46e5);color:#fff;font-size:15px;cursor:pointer;';
+    // الخلفية ثابتة مش لون البراند: أي تاجر بلون فاتح كان زرار «حاول تاني»
+    // بيبقى شبه غير مرئي في أسوأ لحظة. #3730a3 تباينه 9.93 مع الأبيض.
+    retry.style.cssText = 'padding:10px 22px;border:0;border-radius:10px;background:#3730a3;color:#fff;font-size:15px;font-weight:600;cursor:pointer;';
     retry.addEventListener('click', function(){
       retry.disabled = true;
       if (container) container.replaceChildren();
@@ -155,6 +157,9 @@
       if (currentLoader) currentLoader.remove();
       bootstrap();
     });
+    const focusRing = document.createElement('style');
+    focusRing.textContent = '#store-temporary-error-retry:focus-visible{outline:3px solid #1f2937;outline-offset:2px}';
+    box.appendChild(focusRing);
     box.appendChild(heading);
     box.appendChild(message);
     box.appendChild(retry);
