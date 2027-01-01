@@ -68,12 +68,14 @@ test('the version is appended once, and an explicit version wins', () => {
 });
 
 test('loading a feature injects each of its files exactly once', async () => {
-  const { loadFeature, isLoaded, FEATURES, scriptUrl } = fresh();
+  const { loadFeature, isLoaded, FEATURES, ASSET_VERSION } = fresh();
   const doc = fakeDocument();
   await loadFeature('store', { document: doc });
   assert.deepEqual(
     doc.appended.sort(),
-    FEATURES.store.map((f) => scriptUrl(f)).sort()
+    // Derive the expected URL from the contract and the feature data, not from
+    // the implementation helper: an explicit ?v= wins, otherwise the asset version.
+    FEATURES.store.map((f) => (f.includes('?v=') ? f : `${f}?v=${ASSET_VERSION}`)).sort()
   );
   assert.equal(isLoaded('store'), true);
 });
