@@ -113,6 +113,9 @@
       // Paging controls are hidden while a form is open: rendering the list to
       // show progress would replace the form and lose what was typed.
       if (state.editing) return '';
+      // No cursor means the server has nothing after the last row: never leave a
+      // dead Load more on screen when a page came back empty.
+      if (!state.cursor) return '';
       var loaded = state.products.length;
       if (!state.total || loaded >= state.total) return '';
       var note = '<div role="status" style="margin-top:10px;font-size:13px;opacity:.8;">' + esc(T.shown) + ' ' + esc(loaded) + ' ' + esc(T.of) + ' ' + esc(state.total) + '</div>';

@@ -217,3 +217,26 @@ test('after cancelling the form the paging control comes back and works', async 
   root.click('[data-p-more]'); await settle();
   assert.equal(rows(root.innerHTML), 200, 'paging still works after the form closes');
 });
+
+test('a page that adds nothing hides the paging control instead of leaving it dead', async () => {
+  const root = makeRoot();
+  const all = catalog(201);
+  const first = all.slice(0, 100);
+  let served = 0;
+  const request = (url) => {
+    if (url.indexOf('/categories') !== -1) return Promise.resolve([]);
+    served += 1;
+    if (served === 1) return Promise.resolve({ products: first.map((p) => Object.assign({}, p)), total: 201 });
+    // The catalog shrank while paging: the server still reports more rows than
+    // we hold, but the page after our cursor is empty.
+    return Promise.resolve({ products: [], total: 150 });
+  };
+  mount('ar', root, request);
+  await settle();
+  assert.equal(rows(root.innerHTML), 100);
+  assert.ok(/data-p-more/.test(root.innerHTML), 'Load more is offered while pages remain');
+  root.click('[data-p-more]');
+  await settle();
+  assert.equal(rows(root.innerHTML), 100, 'nothing new is appended');
+  assert.ok(!/data-p-more/.test(root.innerHTML), 'no dead Load more when the server has nothing left');
+});
