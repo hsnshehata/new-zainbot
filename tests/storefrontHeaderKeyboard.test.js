@@ -80,9 +80,16 @@ test('layout1 and layout2 keep floating carts named and conditional',()=>{
 test('layout3 hero favorites goes through shared filter state update',()=>{
   assert.match(source(3),/UI_STATE\.showFavs = true; UI_STATE\.page = 1; applyFilters\(root, ctx\)/);
 });
+// A cache token is a real dated version: 8+ characters and at least one digit.
+const CACHE_TOKEN=/^(?=[A-Za-z0-9._-]{8,}$)(?=.*\d)[A-Za-z0-9._-]+$/;
 test('loader versions all three JS/CSS assets and layout4 alias',()=>{
   const s=read('public/js/store-landing.js');
-  assert.equal((s.match(/css: '\/css\/layout[123]\.css\?v=[A-Za-z0-9._-]+'/g)||[]).length,4);
-  assert.equal((s.match(/js: '\/js\/layout[123]\.js\?v=[A-Za-z0-9._-]+'/g)||[]).length,4);
-  assert.match(read('public/landing.html'),/store-landing\.js\?v=[A-Za-z0-9._-]+/);
+  const cssTokens=[...s.matchAll(/css: '\/css\/layout[123]\.css\?v=([^']+)'/g)].map(m=>m[1]);
+  assert.equal(cssTokens.length,4);
+  const jsTokens=[...s.matchAll(/js: '\/js\/layout[123]\.js\?v=([^']+)'/g)].map(m=>m[1]);
+  assert.equal(jsTokens.length,4);
+  for(const t of [...cssTokens,...jsTokens]) assert.match(t,CACHE_TOKEN,`weak cache token: ${t}`);
+  const landingToken=(read('public/landing.html').match(/store-landing\.js\?v=([A-Za-z0-9._-]+)/)||[])[1];
+  assert.ok(landingToken,'landing.html must version store-landing.js');
+  assert.match(landingToken,CACHE_TOKEN,`weak cache token: ${landingToken}`);
 });

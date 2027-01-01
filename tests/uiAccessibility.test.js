@@ -734,9 +734,14 @@ test('storefront loader installs the shared focus primitive before all layouts',
   const layoutLoad = source.indexOf('loadScript, versioned(assets.js)');
   assert.ok(layoutLoad > -1, 'the layout script is loaded through loadScript');
   assert.ok(focusLoad < layoutLoad, 'the focus primitive loads before the layout script');
-  assert.equal((source.match(/js: '\/js\/layout[123]\.js\?v=[A-Za-z0-9._-]+'/g) || []).length, 4);
+  const CACHE_TOKEN = /^(?=[A-Za-z0-9._-]{8,}$)(?=.*\d)[A-Za-z0-9._-]+$/;
+  const jsTokens = [...source.matchAll(/js: '\/js\/layout[123]\.js\?v=([^']+)'/g)].map((m) => m[1]);
+  assert.equal(jsTokens.length, 4);
+  for (const token of jsTokens) assert.match(token, CACHE_TOKEN, `weak cache token: ${token}`);
   const html = fs.readFileSync(path.join(__dirname, '..', 'public/landing.html'), 'utf8');
-  assert.match(html, /store-landing\.js\?v=[A-Za-z0-9._-]+/);
+  const landingToken = (html.match(/store-landing\.js\?v=([A-Za-z0-9._-]+)/) || [])[1];
+  assert.ok(landingToken, 'landing.html must version store-landing.js');
+  assert.match(landingToken, CACHE_TOKEN, `weak cache token: ${landingToken}`);
 });
 
 for (const name of ['layout1', 'layout2', 'layout3']) {
