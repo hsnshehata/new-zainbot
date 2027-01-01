@@ -70,6 +70,7 @@ function mount(lang, root, request) {
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 20));
+const gatedRequest = (request) => (url) => request(url);
 const rows = (html) => (html.match(/data-p-edit="/g) || []).length;
 
 for (const lang of ['en', 'ar']) {
@@ -185,4 +186,57 @@ test('a page that lands after a reload is ignored', async () => {
   release();
   await settle();
   assert.equal(rows(root.innerHTML), 100, 'the stale page must not be appended after the reload');
+});
+
+test('opening the form first hides the paging controls and blocks paging', async () => {
+  const root = makeRoot();
+  const all = catalog(201);
+  const { request, calls } = makeRequest(all);
+  mount('ar', root, gatedRequest(request));
+  await settle();
+  assert.equal(rows(root.innerHTML), 100);
+  root.click('[data-p-add]');                 // merchant opens the add form first
+  assert.ok(!/data-p-more/.test(root.innerHTML), 'no Load more while a form is open');
+  const before = root.innerHTML;
+  const callsBefore = calls.length;
+  root.click('[data-p-more]');                // even a stray click must not repaint the form
+  await settle();
+  assert.equal(root.innerHTML, before, 'the open form is untouched');
+  assert.equal(calls.length, callsBefore, 'no page request is made while the form is open');
+});
+
+test('after cancelling the form the paging control comes back and works', async () => {
+  const root = makeRoot();
+  const all = catalog(201);
+  const { request } = makeRequest(all);
+  mount('en', root, request); await settle();
+  root.click('[data-p-add]');
+  assert.ok(!/data-p-more/.test(root.innerHTML));
+  root.click('[data-p-cancel]');              // merchant cancels
+  assert.ok(/data-p-more/.test(root.innerHTML), 'Load more returns after cancel');
+  root.click('[data-p-more]'); await settle();
+  assert.equal(rows(root.innerHTML), 200, 'paging still works after the form closes');
+});
+
+test('a page that adds nothing hides the paging control instead of leaving it dead', async () => {
+  const root = makeRoot();
+  const all = catalog(201);
+  const first = all.slice(0, 100);
+  let served = 0;
+  const request = (url) => {
+    if (url.indexOf('/categories') !== -1) return Promise.resolve([]);
+    served += 1;
+    if (served === 1) return Promise.resolve({ products: first.map((p) => Object.assign({}, p)), total: 201 });
+    // The catalog shrank while paging: the server still reports more rows than
+    // we hold, but the page after our cursor is empty.
+    return Promise.resolve({ products: [], total: 150 });
+  };
+  mount('ar', root, request);
+  await settle();
+  assert.equal(rows(root.innerHTML), 100);
+  assert.ok(/data-p-more/.test(root.innerHTML), 'Load more is offered while pages remain');
+  root.click('[data-p-more]');
+  await settle();
+  assert.equal(rows(root.innerHTML), 100, 'nothing new is appended');
+  assert.ok(!/data-p-more/.test(root.innerHTML), 'no dead Load more when the server has nothing left');
 });
