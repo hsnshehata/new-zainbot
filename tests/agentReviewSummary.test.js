@@ -12,6 +12,12 @@ const root = path.join(__dirname, '..');
 const HTML = fs.readFileSync(path.join(root, 'public/dashboard.html'), 'utf8');
 const JS = fs.readFileSync(path.join(root, 'public/js/dashboard_new.js'), 'utf8');
 
+const REAL_TRANSLATIONS = (() => {
+  const sandbox = { window: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'public/js/dashboard-translations.js'), 'utf8'), sandbox, { filename: 'dashboard-translations.js' });
+  return sandbox.window.DASHBOARD_TRANSLATIONS;
+})();
+
 const FORM_START = HTML.indexOf('<form id="agentForm">');
 const FORM_END = HTML.indexOf('</form>', FORM_START);
 const FORM = HTML.slice(FORM_START, FORM_END);
@@ -166,12 +172,14 @@ function harness(){
   const nodes = {
     agentForm: form, agentCreateBasicsIntro: el(), agentCreateReviewIntro: el(), agentCreateAdvanced: el(),
     agentCreateNext: el(), agentCreateBack: el(), agentName: el(), agentReviewSummary: el({ hidden: true }),
-    agentInstructions: field
+    agentInstructions: field,
+    agentReplyMode: el({ value: 'auto' }),
+    agentAutoReplyEnabled: el({ checked: true })
   };
   const g = globalThis;
   const saved = { document: g.document, translations: g.translations, currentLanguage: g.currentLanguage };
   g.document = { getElementById: (id) => nodes[id] || null, querySelectorAll: () => [], createElement: () => el() };
-  g.translations = { ar: { agent_review_summary_title: 'المراجعة' }, en: {} };
+  g.translations = REAL_TRANSLATIONS;
   g.currentLanguage = 'ar';
 
   const a = JS.indexOf('function resetAgentReviewSummary(');
@@ -301,9 +309,25 @@ test('a language switch refreshes the summary too', () => {
     globalThis.renderAgentReviewSummary();
     assert.equal(box.hidden, false);
     assert.equal(box.children[0].textContent, 'المراجعة', 'the heading follows the current language');
-    globalThis.translations.en = { agent_review_summary_title: 'Review', agent_name: 'Agent name' };
     globalThis.currentLanguage = 'en';
     globalThis.renderAgentReviewSummary();
     assert.equal(box.children[0].textContent, 'Review', 'the heading switched language');
+  } finally { h.done(); }
+});
+
+test('a select change refreshes the summary after the reply-mode sync', () => {
+  const h = harness();
+  try {
+    const box = h.nodes.agentReviewSummary;
+    const values = () => (box.children[1] ? box.children[1].children : []).map((node) => node.textContent);
+    h.form.dataset.createStep = 'review';
+    globalThis.renderAgentReviewSummary();
+    assert.ok(values().includes('مفعّل'), 'auto reply starts on');
+    // the shipped sync: choosing manual turns the auto-reply checkbox off
+    h.nodes.agentReplyMode.value = 'manual';
+    globalThis.document.getElementById('agentAutoReplyEnabled').checked = false;
+    h.form.fire('change', { target: h.nodes.agentReplyMode });
+    assert.ok(values().includes('مقفول'), 'the summary shows the synced auto-reply state');
+    assert.ok(!values().includes('مفعّل'), 'the stale state is gone');
   } finally { h.done(); }
 });

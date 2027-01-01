@@ -5298,6 +5298,9 @@
   // Editing a field while the review step is open must update the summary at
   // once; renderAgentReviewSummary() does nothing outside the review step.
   document.getElementById('agentForm')?.addEventListener('input', renderAgentReviewSummary);
+  // change covers selects and checkboxes, and it bubbles after the reply-mode /
+  // auto-reply sync has already run, so the summary reads the synced values.
+  document.getElementById('agentForm')?.addEventListener('change', renderAgentReviewSummary);
   // One listener for the whole form: a field that fails validation inside a
   // collapsed group opens that group and takes focus, so no error is hidden.
   document.getElementById('agentForm')?.addEventListener('invalid', (event) => {
