@@ -18,6 +18,13 @@ const REAL_TRANSLATIONS = (() => {
   return sandbox.window.DASHBOARD_TRANSLATIONS;
 })();
 
+const BOOKING_HELPER = (() => {
+  const start = JS.indexOf('const BOOKING_DEFAULT_SERVICE_BY_LANGUAGE');
+  const end = JS.indexOf('\n', JS.indexOf('const defaultBookingService', start)) + 1;
+  assert.ok(start > 0 && end > start, 'the booking default helper must be findable');
+  return JS.slice(start, end);
+})();
+
 const FORM_START = HTML.indexOf('<form id="agentForm">');
 const FORM_END = HTML.indexOf('</form>', FORM_START);
 const FORM = HTML.slice(FORM_START, FORM_END);
@@ -48,7 +55,7 @@ test('the 26 controls keep their id, name, value and checked state', () => {
     agentAutoReplyEnabled: { tag: 'input', value: null, checked: true },
     agentToolBooking: { tag: 'input', value: null, checked: true },
     agentBookingWorkingHours: { tag: 'input', value: '09:00 - 22:00', checked: false },
-    agentBookingDefaultService: { tag: 'input', value: 'استشارة / موعد', checked: false },
+    agentBookingDefaultService: { tag: 'input', value: null, checked: false },
     agentToolOrders: { tag: 'input', value: null, checked: true },
     agentToolWhatsapp: { tag: 'input', value: null, checked: true },
     agentToolWhatsappReactions: { tag: 'input', value: null, checked: false },
@@ -118,9 +125,10 @@ test('the save payload is unchanged', () => {
     document: { getElementById: (id) => ({ id, value: values[id] === undefined ? '' : values[id], checked: values[id] === true }) },
     splitValues: (value, sep) => value.split(sep).map((v) => v.trim()).filter(Boolean),
     selectedSkills: checkedSkills,
+    currentLanguage: 'ar',
     result: null
   };
-  vm.runInNewContext(code + '\nresult = payload;', sandbox, { filename: 'payload.js' });
+  vm.runInNewContext(BOOKING_HELPER + '\n' + code + '\nresult = payload;', sandbox, { filename: 'payload.js' });
   assert.deepEqual(JSON.parse(JSON.stringify(sandbox.result)), {
     name: 'وكيل الدعم',
     agentType: 'customer_support',
@@ -431,5 +439,136 @@ test('a value with no Arabic letter is laid out left to right', () => {
     const ar = REAL_TRANSLATIONS.ar;
     assert.equal(byLabel[ar.agent_booking_hours_label].dir, 'ltr', 'a time range keeps its order');
     assert.equal(byLabel[ar.agent_name].dir, undefined, 'an Arabic value keeps the page direction');
+  } finally { h.done(); }
+});
+
+// --- the booking default follows the dashboard language ---------------------
+function runPayload(serviceValue, language){
+  const start = JS.indexOf('const agentTools = {');
+  const end = JS.indexOf('const payload = {', start);
+  const payloadEnd = JS.indexOf('\n    };', end) + '\n    };'.length;
+  const code = JS.slice(start, payloadEnd);
+  const values = { agentToolBooking: true, agentBookingWorkingHours: '09:00 - 22:00',
+    agentBookingDefaultService: serviceValue, agentToolOrders: true, agentToolWhatsapp: true,
+    agentToolTelegram: true, agentToolSalesRecovery: true, agentSalesRecoveryDelay: '2',
+    agentToolDailyDigest: true, agentDailyDigestChannel: 'all', agentDailyDigestTime: '21:00',
+    agentToolSalesUpsell: true, agentSalesTone: 'consultative', agentMaxDiscount: '0',
+    agentName: 'x', agentType: 'customer_support', agentReplyMode: 'auto', agentAutoReplyEnabled: true };
+  const sandbox = {
+    document: { getElementById: (id) => ({ id, value: values[id] === undefined ? '' : values[id], checked: values[id] === true }) },
+    splitValues: (value, sep) => value.split(sep).map((v) => v.trim()).filter(Boolean),
+    selectedSkills: [], currentLanguage: language, result: null
+  };
+  vm.runInNewContext(BOOKING_HELPER + '\n' + code + '\nresult = payload;', sandbox, { filename: 'payload.js' });
+  return JSON.parse(JSON.stringify(sandbox.result)).agentTools.bookingTool.defaultService;
+}
+
+test('the booking default is chosen by the dashboard language, not the markup', () => {
+  // the markup ships the field empty, so no language inherits another's text
+  const tag = FORM.slice(FORM.indexOf('id="agentBookingDefaultService"'));
+  const input = tag.slice(0, tag.indexOf('>') + 1);
+  assert.doesNotMatch(input, /value=/, 'no pre-filled value in the markup');
+  assert.doesNotMatch(input, /placeholder=/, 'no pre-filled placeholder in the markup');
+  assert.doesNotMatch(input, /[\u0600-\u06FF]/, 'no Arabic left in the field markup');
+  // the modal fills it in when the merchant opens it
+  assert.match(JS, /if \(bookingServiceEl\) bookingServiceEl\.value = defaultBookingService\(currentLanguage\);/,
+    'a new agent gets the language default');
+  assert.match(JS, /if \(bookingServiceField\) bookingServiceField\.placeholder = defaultBookingService\(currentLanguage\);/,
+    'the placeholder follows the language too');
+  assert.match(JS, /tools\.bookingTool\?\.defaultService \|\| defaultBookingService\(currentLanguage\)/,
+    'editing an agent without a stored service uses the language default');
+  // the helper itself
+  const sandbox = { currentLanguage: 'ar' };
+  vm.runInNewContext(BOOKING_HELPER + '\nresult = { ar: defaultBookingService("ar"), en: defaultBookingService("en"), other: defaultBookingService("fr") };', sandbox, { filename: 'helper.js' });
+  assert.deepEqual(JSON.parse(JSON.stringify(sandbox.result)), {
+    ar: 'استشارة / موعد', en: 'Consultation / Appointment', other: 'Consultation / Appointment'
+  }, 'Arabic keeps its old value, English gets English, an unknown language falls back to English');
+});
+
+test('an empty booking service saves the language default, in both languages', () => {
+  assert.equal(runPayload('', 'ar'), 'استشارة / موعد', 'Arabic merchant keeps exactly the old value');
+  assert.equal(runPayload('', 'en'), 'Consultation / Appointment', 'English merchant saves English');
+  assert.equal(runPayload('جلسة', 'en'), 'جلسة', 'a typed service always wins over the default');
+});
+
+// --- each enabled tool gates its own sub-values -----------------------------
+function rowPairs(box){
+  const list = box.children[1];
+  const out = {};
+  if (!list) return out;
+  for (let i = 0; i + 1 < list.children.length; i += 2) out[list.children[i].textContent] = list.children[i + 1].textContent;
+  return out;
+}
+
+test('the booking tool gate hides its hours and service when the tool is off', () => {
+  const h = harness();
+  try {
+    const box = h.nodes.agentReviewSummary;
+    const ar = REAL_TRANSLATIONS.ar;
+    h.form.dataset.createStep = 'review';
+    globalThis.renderAgentReviewSummary();
+    let rows = rowPairs(box);
+    assert.equal(rows[ar.agent_booking_hours_label], '09:00 - 22:00', 'on: the hours show');
+    assert.equal(rows[ar.agent_booking_service_label], 'استشارة', 'on: the service shows');
+    assert.ok(String(rows[ar.agent_tools_section_title]).includes('agentToolBooking'), 'on: the tool is listed');
+    h.nodes.agentToolBooking.checked = false;
+    globalThis.renderAgentReviewSummary();
+    rows = rowPairs(box);
+    assert.equal(rows[ar.agent_booking_hours_label], undefined, 'off: the hours are gone');
+    assert.equal(rows[ar.agent_booking_service_label], undefined, 'off: the service is gone');
+    assert.ok(!String(rows[ar.agent_tools_section_title]).includes('agentToolBooking'), 'off: the tool leaves the enabled list');
+    assert.equal(rows[ar.agent_recovery_delay_label], '4 Hours', 'another enabled tool keeps its values');
+    h.nodes.agentToolBooking.checked = true;
+    globalThis.renderAgentReviewSummary();
+    rows = rowPairs(box);
+    assert.equal(rows[ar.agent_booking_hours_label], '09:00 - 22:00', 'switching it back on restores the hours');
+  } finally { h.done(); }
+});
+
+test('the sales recovery gate hides its delay and message when the tool is off', () => {
+  const h = harness();
+  try {
+    const box = h.nodes.agentReviewSummary;
+    const ar = REAL_TRANSLATIONS.ar;
+    h.form.dataset.createStep = 'review';
+    globalThis.renderAgentReviewSummary();
+    let rows = rowPairs(box);
+    assert.equal(rows[ar.agent_recovery_delay_label], '4 Hours', 'on: the delay shows');
+    assert.equal(rows[ar.agent_recovery_msg_label], 'رسالة المتابعة', 'on: the message shows');
+    h.nodes.agentToolSalesRecovery.checked = false;
+    globalThis.renderAgentReviewSummary();
+    rows = rowPairs(box);
+    assert.equal(rows[ar.agent_recovery_delay_label], undefined, 'off: the delay is gone');
+    assert.equal(rows[ar.agent_recovery_msg_label], undefined, 'off: the message is gone');
+    assert.ok(!String(rows[ar.agent_tools_section_title]).includes('agentToolSalesRecovery'), 'off: the tool leaves the enabled list');
+    assert.equal(rows[ar.agent_booking_hours_label], '09:00 - 22:00', 'another enabled tool keeps its values');
+    h.nodes.agentToolSalesRecovery.checked = true;
+    globalThis.renderAgentReviewSummary();
+    rows = rowPairs(box);
+    assert.equal(rows[ar.agent_recovery_delay_label], '4 Hours', 'switching it back on restores the delay');
+  } finally { h.done(); }
+});
+
+test('the daily digest gate hides its channel and time when the tool is off', () => {
+  const h = harness();
+  try {
+    const box = h.nodes.agentReviewSummary;
+    const ar = REAL_TRANSLATIONS.ar;
+    h.form.dataset.createStep = 'review';
+    globalThis.renderAgentReviewSummary();
+    let rows = rowPairs(box);
+    assert.equal(rows[ar.agent_digest_channel_label], 'Telegram, WhatsApp & Dashboard', 'on: the channel shows');
+    assert.equal(rows[ar.agent_digest_time_label], '21:00', 'on: the time shows');
+    h.nodes.agentToolDailyDigest.checked = false;
+    globalThis.renderAgentReviewSummary();
+    rows = rowPairs(box);
+    assert.equal(rows[ar.agent_digest_channel_label], undefined, 'off: the channel is gone');
+    assert.equal(rows[ar.agent_digest_time_label], undefined, 'off: the time is gone');
+    assert.ok(!String(rows[ar.agent_tools_section_title]).includes('agentToolDailyDigest'), 'off: the tool leaves the enabled list');
+    assert.equal(rows[ar.agent_booking_hours_label], '09:00 - 22:00', 'another enabled tool keeps its values');
+    h.nodes.agentToolDailyDigest.checked = true;
+    globalThis.renderAgentReviewSummary();
+    rows = rowPairs(box);
+    assert.equal(rows[ar.agent_digest_time_label], '21:00', 'switching it back on restores the time');
   } finally { h.done(); }
 });

@@ -5166,6 +5166,15 @@
     setAgentCreateStep('review', true);
   }
 
+  // The default booking service belongs to the dashboard language, not to the
+  // markup: an English merchant must never find Arabic text pre-filled in the
+  // form. Arabic merchants keep exactly the value they had before.
+  const BOOKING_DEFAULT_SERVICE_BY_LANGUAGE = {
+    ar: 'استشارة / موعد',
+    en: 'Consultation / Appointment'
+  };
+  const defaultBookingService = (lang) => BOOKING_DEFAULT_SERVICE_BY_LANGUAGE[lang] || BOOKING_DEFAULT_SERVICE_BY_LANGUAGE.en;
+
   function openAgentModal(bot = null) {
     const form = document.getElementById('agentForm');
     if (!agentModal || !form) return;
@@ -5175,6 +5184,8 @@
     // open so the current settings are visible. Back/Review never reopens the
     // modal, so the merchant's own open/closed choices survive that round trip.
     document.querySelectorAll('#agentCreateAdvanced .agent-adv-group').forEach((group) => { group.open = Boolean(bot); });
+    const bookingServiceField = document.getElementById('agentBookingDefaultService');
+    if (bookingServiceField) bookingServiceField.placeholder = defaultBookingService(currentLanguage);
     document.getElementById('agentId').value = bot?._id || '';
     document.getElementById('agentModalTitle').textContent = bot ? (translations[currentLanguage] || translations.en).agent_modal_edit : (translations[currentLanguage] || translations.en).agent_modal_create;
     
@@ -5220,7 +5231,7 @@
       const bookingHours = document.getElementById('agentBookingWorkingHours');
       if (bookingHours) bookingHours.value = tools.bookingTool?.workingHours || '09:00 - 22:00';
       const bookingService = document.getElementById('agentBookingDefaultService');
-      if (bookingService) bookingService.value = tools.bookingTool?.defaultService || 'استشارة / موعد';
+      if (bookingService) bookingService.value = tools.bookingTool?.defaultService || defaultBookingService(currentLanguage);
 
       // Sales & Marketing tools population
       const toolRecovery = document.getElementById('agentToolSalesRecovery');
@@ -5286,6 +5297,9 @@
       if (toneEl) toneEl.value = 'consultative';
       const discountEl = document.getElementById('agentMaxDiscount');
       if (discountEl) discountEl.value = '0';
+
+      const bookingServiceEl = document.getElementById('agentBookingDefaultService');
+      if (bookingServiceEl) bookingServiceEl.value = defaultBookingService(currentLanguage);
 
       document.querySelectorAll('input[name="agentSkill"]').forEach((chk) => {
         chk.checked = true;
@@ -5356,7 +5370,7 @@
       bookingTool: {
         enabled: document.getElementById('agentToolBooking')?.checked === true,
         workingHours: document.getElementById('agentBookingWorkingHours')?.value.trim() || '09:00 - 22:00',
-        defaultService: document.getElementById('agentBookingDefaultService')?.value.trim() || 'استشارة / موعد',
+        defaultService: document.getElementById('agentBookingDefaultService')?.value.trim() || defaultBookingService(currentLanguage),
       },
       orderTrackingTool: {
         enabled: document.getElementById('agentToolOrders')?.checked === true,
