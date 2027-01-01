@@ -79,6 +79,11 @@ window.DASHBOARD_TRANSLATIONS = {
       agent_handoff_keywords: 'Human handoff keywords',
       agent_handoff_placeholder: 'human, manager, complaint',
       agent_auto_reply: 'AI auto-reply enabled',
+      agent_group_personality: 'Personality & replies',
+      agent_review_summary_title: 'Review',
+      agent_review_details: 'Show every setting',
+      agent_review_on: 'On',
+      agent_review_off: 'Off',
       agent_save: 'Save agent',
 
       // Settings control center (reorganized)
@@ -1394,6 +1399,11 @@ window.DASHBOARD_TRANSLATIONS = {
       agent_handoff_keywords: 'كلمات التحويل لموظف',
       agent_handoff_placeholder: 'موظف، مدير، شكوى',
       agent_auto_reply: 'تفعيل الرد التلقائي للوكيل',
+      agent_group_personality: 'الشخصية والردود',
+      agent_review_summary_title: 'المراجعة',
+      agent_review_details: 'اعرض كل الإعدادات',
+      agent_review_on: 'مفعّل',
+      agent_review_off: 'مقفول',
       agent_save: 'حفظ الوكيل',
 
       // مركز التحكم بالإعدادات (منظم)

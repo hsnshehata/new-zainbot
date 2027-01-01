@@ -5017,6 +5017,82 @@
     }
   };
   // Create only: review existing controls before enabling the original save.
+  // P2-02: the review step shows a read-only summary of what will be saved.
+  // It only reads the form; the payload, the schema and the defaults are the
+  // same objects they were before this summary existed.
+  function renderAgentReviewSummary() {
+    const form = document.getElementById('agentForm');
+    const box = document.getElementById('agentReviewSummary');
+    if (!form || !box) return;
+    const t = translations[currentLanguage] || translations.en;
+    if (form.dataset.createStep !== 'review') {
+      box.hidden = true;
+      box.replaceChildren();
+      return;
+    }
+    const text = (id) => (document.getElementById(id)?.value || '').trim();
+    const isOn = (id) => document.getElementById(id)?.checked === true;
+    const labelOf = (id) => {
+      const el = document.getElementById(id);
+      const span = el?.parentElement?.querySelector('span');
+      return span ? span.textContent.trim() : id;
+    };
+    const optionText = (id) => {
+      const el = document.getElementById(id);
+      return el && el.selectedIndex >= 0 ? String(el.options[el.selectedIndex].textContent || '').trim() : '';
+    };
+    const rows = [];
+    const push = (label, value) => { rows.push([label, String(value == null ? '' : value)]); };
+    push(t.agent_name, text('agentName') || '—');
+    push(t.agent_role, optionText('agentType') || '—');
+    push(t.agent_description, text('agentDescription') || '—');
+    push(t.agent_welcome_message, text('agentWelcomeMessage') || '—');
+    push(t.agent_instructions, text('agentInstructions') || '—');
+    push(t.agent_objectives, text('agentObjectives') || '—');
+    push(t.agent_handoff_keywords, text('agentHandoffKeywords') || '—');
+    push(t.agent_reply_mode_label, optionText('agentReplyMode') || '—');
+    push(t.agent_auto_reply, isOn('agentAutoReplyEnabled') ? t.agent_review_on : t.agent_review_off);
+    const tools = ['agentToolBooking', 'agentToolOrders', 'agentToolWhatsapp', 'agentToolWhatsappReactions', 'agentToolTelegram', 'agentToolSalesRecovery', 'agentToolDailyDigest', 'agentToolSalesUpsell'];
+    const onTools = tools.filter(isOn);
+    push(t.agent_tools_section_title, onTools.length ? onTools.map(labelOf).join(' · ') : t.agent_review_off);
+    const skills = Array.from(document.querySelectorAll('input[name="agentSkill"]'));
+    const onSkills = skills.filter((el) => el.checked);
+    push(t.agent_skills_section_title, onSkills.length ? onSkills.map((el) => (el.parentElement?.textContent || '').trim()).join(' · ') : t.agent_review_off);
+
+    const title = document.createElement('h4');
+    title.textContent = t.agent_review_summary_title;
+    const list = document.createElement('dl');
+    list.className = 'agent-review-list';
+    for (const [label, value] of rows) {
+      const dt = document.createElement('dt');
+      dt.textContent = label;
+      const dd = document.createElement('dd');
+      dd.textContent = value;
+      list.appendChild(dt);
+      list.appendChild(dd);
+    }
+    const details = document.createElement('details');
+    details.className = 'agent-review-details';
+    const summary = document.createElement('summary');
+    summary.textContent = t.agent_review_details;
+    const all = document.createElement('dl');
+    all.className = 'agent-review-list';
+    const toolRows = tools.map((id) => [labelOf(id), isOn(id) ? t.agent_review_on : t.agent_review_off]);
+    const skillRows = skills.map((el) => [(el.parentElement?.textContent || '').trim(), el.checked ? t.agent_review_on : t.agent_review_off]);
+    for (const [label, value] of toolRows.concat(skillRows)) {
+      const dt = document.createElement('dt');
+      dt.textContent = label;
+      const dd = document.createElement('dd');
+      dd.textContent = value;
+      all.appendChild(dt);
+      all.appendChild(dd);
+    }
+    details.appendChild(summary);
+    details.appendChild(all);
+    box.replaceChildren(title, list, details);
+    box.hidden = false;
+  }
+
   function setAgentCreateStep(step, moveFocus = false) {
     const form = document.getElementById('agentForm');
     const basics = document.getElementById('agentCreateBasicsIntro');
@@ -5202,6 +5278,16 @@
   document.getElementById('createAgentBtn')?.addEventListener('click', () => openAgentModal());
   document.querySelectorAll('.agent-modal-close').forEach((button) => button.addEventListener('click', () => closeAgentDialog()));
   document.getElementById('agentCreateNext')?.addEventListener('click', advanceAgentCreate);
+  // Registered after advanceAgentCreate so the summary is rebuilt once the
+  // form has actually entered the review step.
+  document.getElementById('agentCreateNext')?.addEventListener('click', renderAgentReviewSummary);
+  // One listener for the whole form: a field that fails validation inside a
+  // collapsed group opens that group and takes focus, so no error is hidden.
+  document.getElementById('agentForm')?.addEventListener('invalid', (event) => {
+    const group = event.target && event.target.closest ? event.target.closest('.agent-adv-group') : null;
+    if (group && !group.open) group.open = true;
+    if (event.target && typeof event.target.focus === 'function') event.target.focus();
+  }, true);
   document.getElementById('agentCreateBack')?.addEventListener('click', () => {
     const form = document.getElementById('agentForm');
     if (form?.dataset.createStep === 'review' && !form.querySelector('[type="submit"]')?.disabled) setAgentCreateStep('basics', true);
