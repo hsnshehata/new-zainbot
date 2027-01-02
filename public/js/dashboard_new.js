@@ -2949,6 +2949,10 @@
   let ordersListLoaded = false;
   let bookingsListLoaded = false;
   let notificationRecipientsList = [];
+  // D07b/#54: which of the four states the recipients table is in. The renderer
+  // owns the markup for all of them, so a language switch repaints the state
+  // that is on screen instead of inferring it from an empty list.
+  let notificationRecipientsState = 'idle'; // idle | loading | error | ready
 
   // D05a/b: the two lists load INDEPENDENTLY — a bookings failure never
   // blocks orders, and each list retries alone. A per-call generation plus a
@@ -3633,20 +3637,25 @@
     const tbody = document.getElementById('notificationRecipientsTableBody');
     if (!tbody) return false;
     if (!currentBot) return false;
-    const t = translations[currentLanguage] || translations.en;
     const botId = String(currentBot._id);
-    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text-muted); padding:20px;">${t.recipients_loading}</td></tr>`;
+    // The state is set before the await and painted by the renderer, so the
+    // words come from whatever language is active when they are drawn — not
+    // from the one that happened to be active when the request started.
+    notificationRecipientsState = 'loading';
+    renderNotificationRecipients();
     try {
       const res = await dashboardRequest(`/api/notifications/recipients?botId=${botId}`);
       if (String(currentBot?._id) !== botId) return 'stale';
       if (!(res && res.success)) throw new Error('Recipients unavailable');
       notificationRecipientsList = res.data || [];
+      notificationRecipientsState = 'ready';
       renderNotificationRecipients();
       return true;
     } catch (e) {
       console.error('loadNotificationRecipients_error', e);
       if (String(currentBot?._id) !== botId) return 'stale';
-      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--red); padding:20px;">${t.recipients_load_error} <button class="btn btn-sm btn-secondary" type="button" onclick="window.retryRecipientsList()">${t.feedback_retry}</button></td></tr>`;
+      notificationRecipientsState = 'error';
+      renderNotificationRecipients();
       return false;
     }
   }
@@ -3657,9 +3666,23 @@
   function renderNotificationRecipients() {
     const tbody = document.getElementById('notificationRecipientsTableBody');
     if (!tbody) return;
-    tbody.innerHTML = '';
     const t = translations[currentLanguage] || translations.en;
 
+    if (notificationRecipientsState === 'loading') {
+      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text-muted); padding:20px;">${t.recipients_loading}</td></tr>`;
+      return;
+    }
+    if (notificationRecipientsState === 'error') {
+      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--red); padding:20px;">${t.recipients_load_error} <button class="btn btn-sm btn-secondary" type="button" onclick="window.retryRecipientsList()">${t.feedback_retry}</button></td></tr>`;
+      return;
+    }
+    if (notificationRecipientsState === 'idle') {
+      // Nothing has been asked for yet: the table starts blank, as it always did.
+      tbody.innerHTML = '';
+      return;
+    }
+
+    tbody.innerHTML = '';
     if (notificationRecipientsList.length === 0) {
       tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text-muted); padding:20px;">${t.recipients_empty}</td></tr>`;
       return;
