@@ -4959,7 +4959,13 @@
       const botModeLabel = botMode === 'copilot'
         ? t.reply_mode_copilot
         : (botMode === 'manual' ? t.reply_mode_manual : t.reply_mode_auto);
-      meta.textContent = `${String(bot.agentType || 'customer_support').replaceAll('_', ' ')} · ${botModeLabel}`;
+      const role = String(bot.agentType || 'customer_support');
+      const roleKey = role === 'customer_support' ? 'agent_role_support'
+        : role === 'sales' ? 'agent_role_sales'
+        : role === 'lead_qualification' ? 'agent_role_leads'
+        : role === 'custom' ? 'agent_role_custom' : '';
+      const roleLabel = (roleKey && t[roleKey]) || role.replaceAll('_', ' ');
+      meta.textContent = `${roleLabel} · ${botModeLabel}`;
       meta.style.cssText = 'font-size:12px; color:var(--text-muted); margin-bottom:12px;';
       const description = document.createElement('p');
       description.textContent = bot.description || bot.welcomeMessage || t.agent_no_description;
