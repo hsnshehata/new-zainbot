@@ -148,6 +148,13 @@
     var state = { status: 'idle', store: null, error: '' };
     var previewController = null;
     var linkTimer = null;
+    // The create form mirrors the store name into the link until the visitor
+    // edits the link themselves. The flag has to outlive a re-render, so it
+    // lives here and not inside renderCreate.
+    var createTouched = false;
+    // Values captured just before a language re-render, put back by the next
+    // render. Never kept longer than that: no draft storage, no extra request.
+    var pendingDraft = null;
 
     function t(key) {
       var table = TEXT[ctx.lang] || TEXT.en;
@@ -220,6 +227,10 @@
       previewController = null;
       var el = getRoot();
       if (!el) return;
+      // A language switch rebuilds the form; the values captured beforehand
+      // belong to this one render and are dropped straight after it.
+      var draft = pendingDraft;
+      pendingDraft = null;
       el.setAttribute('dir', ctx.lang === 'ar' ? 'rtl' : 'ltr');
       if (!ctx.bot) {
         el.innerHTML = header() + '<p class="glass-card" style="padding:20px;">' + esc(t('no_bot')) + '</p>';
@@ -236,13 +247,51 @@
         return;
       }
       if (!state.store) {
-        renderCreate(el);
+        renderCreate(el, draft);
         return;
       }
-      renderSettings(el, state.store);
+      renderSettings(el, state.store, draft);
     }
 
-    function renderCreate(el) {
+    // Read what the visitor has typed in the current form, before a re-render
+    // replaces it. Returns null when there is no form on screen.
+    function captureDraft(el) {
+      var form = el && el.querySelector('[data-store-form]');
+      if (!form) return null;
+      var nodes = form.querySelectorAll('input, textarea, select');
+      var fields = {};
+      for (var i = 0; i < nodes.length; i++) {
+        var node = nodes[i];
+        if (!node.id) continue;
+        fields[node.id] = node.type === 'checkbox'
+          ? { checked: !!node.checked }
+          : { value: String(node.value) };
+      }
+      return { fields: fields, touched: createTouched };
+    }
+
+    // Put those values back into the freshly rendered form. Only field values
+    // move: the saved store snapshot, the server data and the link card keep
+    // showing what they showed before.
+    function restoreDraft(el, draft) {
+      if (!draft || !draft.fields) return;
+      var form = el && el.querySelector('[data-store-form]');
+      if (!form) return;
+      var nodes = form.querySelectorAll('input, textarea, select');
+      for (var i = 0; i < nodes.length; i++) {
+        var node = nodes[i];
+        var saved = draft.fields[node.id];
+        if (!saved) continue;
+        if (node.type === 'checkbox') node.checked = !!saved.checked;
+        else node.value = saved.value;
+      }
+      if (typeof draft.touched === 'boolean') createTouched = draft.touched;
+    }
+
+    function renderCreate(el, draft) {
+      // A fresh create screen starts untouched; only a language re-render
+      // carries the visitor's earlier link edit forward.
+      if (!draft) createTouched = false;
       el.innerHTML = header() +
         '<form class="glass-card" data-store-form style="padding:24px;display:grid;gap:16px;max-width:640px;" novalidate>' +
         '<h3>' + esc(t('create_title')) + '</h3><p style="color:var(--text-muted);font-size:13px;">' + esc(t('create_desc')) + '</p>' +
@@ -264,10 +313,9 @@
       var linkInput = el.querySelector('#storeLinkInput');
       var nameInput = el.querySelector('#storeName');
       var preview = el.querySelector('[data-store-preview]');
-      var touched = false;
-      linkInput.addEventListener('input', function () { touched = true; updateLink(); });
+      linkInput.addEventListener('input', function () { createTouched = true; updateLink(); });
       nameInput.addEventListener('input', function () {
-        if (!touched) { linkInput.value = normalizeLink(nameInput.value); updateLink(); }
+        if (!createTouched) { linkInput.value = normalizeLink(nameInput.value); updateLink(); }
       });
       function updateLink() {
         var v = normalizeLink(linkInput.value);
@@ -283,6 +331,13 @@
         }, 350);
       }
       preview.textContent = storeUrl('...');
+      if (draft) {
+        restoreDraft(el, draft);
+        // The preview follows the field, so recompute it from the restored
+        // value instead of leaving the placeholder on screen. No request: the
+        // link was not re-typed, only re-rendered.
+        preview.textContent = storeUrl(normalizeLink(linkInput.value) || '...');
+      }
       form.addEventListener('submit', function (ev) {
         ev.preventDefault();
         var name = nameInput.value.trim();
@@ -308,7 +363,7 @@
       });
     }
 
-    function renderSettings(el, store) {
+    function renderSettings(el, store, draft) {
       var link = store.storeLink || '';
       var admin = store.adminConfig || {};
       var social = store.socialLinks || {};
@@ -412,6 +467,8 @@
           root: el.querySelector('[data-store-coupons]'), store: store, request: request, lang: ctx.lang
         });
       }
+      // Last, so nothing that mounts afterwards overwrites a restored value.
+      if (draft) restoreDraft(el, draft);
     }
 
     function load() {
@@ -435,11 +492,17 @@
         var botChanged = String((ctx.bot && ctx.bot._id) || '') !== String((next.bot && next.bot._id) || '');
         ctx = { bot: next.bot || null, lang: next.lang === 'en' ? 'en' : 'ar' };
         if (botChanged) state.store = null;
+        // Opening the tab is a fresh context: nothing typed earlier follows it.
+        pendingDraft = null;
+        createTouched = false;
         return load();
       },
       refreshLanguage: function (lang) {
         ctx.lang = lang === 'en' ? 'en' : 'ar';
-        if (state.status !== 'loading') render();
+        if (state.status !== 'loading') {
+          pendingDraft = captureDraft(getRoot());
+          render();
+        }
       }
     };
   }
