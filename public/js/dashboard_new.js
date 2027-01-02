@@ -422,6 +422,7 @@
     if (typeof renderGeneralInstructions === 'function') renderGeneralInstructions();
     renderOrders();
     renderBookings();
+    renderOrdersAndBookingsCountBadges();
     renderApiKeys();
     renderWebhookLogs();
     renderAdminKeys();
@@ -2963,7 +2964,6 @@
     tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--red); padding:24px;">${message} <button class="btn btn-sm btn-secondary" type="button" onclick="window.${retryFnName}()">${t.feedback_retry}</button></td></tr>`;
   }
   async function loadOrdersList(run, botId) {
-    const t = translations[currentLanguage] || translations.en;
     const ordersTableBody = document.getElementById('ordersTableBody');
     try {
       const orderRes = await dashboardRequest(`/api/chat-orders?botId=${botId}`);
@@ -2978,6 +2978,7 @@
     } catch (e) {
       console.error('loadOrdersList_error', e);
       if (run !== ordersRun || String(currentBot?._id) !== botId) return 'stale';
+      const t = translations[currentLanguage] || translations.en;
       if (ordersTableBody) {
         if (ordersList.length > 0) {
           ordersListFailed = false;
@@ -2991,7 +2992,6 @@
     }
   }
   async function loadBookingsList(run, botId) {
-    const t = translations[currentLanguage] || translations.en;
     const bookingsTableBody = document.getElementById('bookingsTableBody');
     try {
       const bookingRes = await dashboardRequest(`/api/bookings?botId=${botId}`);
@@ -3006,6 +3006,7 @@
     } catch (e) {
       console.error('loadBookingsList_error', e);
       if (run !== bookingsRun || String(currentBot?._id) !== botId) return 'stale';
+      const t = translations[currentLanguage] || translations.en;
       if (bookingsTableBody) {
         if (bookingsList.length > 0) {
           bookingsListFailed = false;
@@ -3073,7 +3074,6 @@
   }
 
   function updateOrdersAndBookingsKPIs() {
-    const t = translations[currentLanguage] || translations.en;
     const totalOrders = ordersList.length;
     const pendingOrders = ordersList.filter(o => o.status === 'pending' || o.status === 'processing').length;
     const totalBookings = bookingsList.length;
@@ -3088,6 +3088,13 @@
     const elBookingsConfirmed = document.getElementById('statBookingsConfirmed');
     if (elBookingsConfirmed) elBookingsConfirmed.textContent = confirmedBookings;
 
+    renderOrdersAndBookingsCountBadges();
+  }
+
+  function renderOrdersAndBookingsCountBadges() {
+    const t = translations[currentLanguage] || translations.en;
+    const totalOrders = ordersList.length;
+    const totalBookings = bookingsList.length;
     const elOrderBadge = document.getElementById('ordersCountBadge');
     if (elOrderBadge) elOrderBadge.textContent = `${totalOrders} ${t.orders_count_unit}`;
     const elBookingBadge = document.getElementById('bookingsCountBadge');
