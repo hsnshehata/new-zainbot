@@ -72,6 +72,10 @@ function makeHarness({ lang = 'ar', bot = { _id: 'bot-1', autoReplyEnabled: true
     storeModule: null,
     renderFaqs() {}, renderGeneralInstructions() {}, renderOrders() {}, renderBookings() {},
     renderApiKeys() {}, renderWebhookLogs() {}, renderAdminKeys() {}, paintSelectedPlan() {},
+    // applyLanguage also refreshes the orders/bookings count badges; this file
+    // only owns the two overview strings, so it stubs that renderer like the
+    // rest of the section renderers above.
+    renderOrdersAndBookingsCountBadges() {},
     refreshSubscriptionMeta() {}, renderChannelStatuses() {}, renderOnboarding() {},
     renderAgentReviewSummary() {}, renderCatalogStatus() {},
     translations: TRANSLATIONS,
